@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>演示站点 · 调优地图</title>
+    <link rel="icon" href="data:," />
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+        background: #f5f7fb;
+        color: #1f2937;
+      }
+      .shell { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
+      nav { background: #101828; color: #cbd5e1; padding: 20px 14px; }
+      nav .logo { color: #fff; font-weight: 600; font-size: 15px; margin-bottom: 22px; }
+      nav a {
+        display: block; padding: 10px 12px; border-radius: 8px;
+        color: #cbd5e1; text-decoration: none; margin-bottom: 4px; font-size: 14px;
+      }
+      nav a:hover { background: #1d2939; color: #fff; }
+      nav a.active { background: #2563eb; color: #fff; }
+      main { padding: 24px 28px; }
+      h1 { font-size: 20px; margin: 0 0 4px; }
+      .crumb { color: #667085; font-size: 13px; margin-bottom: 20px; }
+      .toolbar { display: flex; gap: 10px; margin-bottom: 16px; }
+      input[type="search"] {
+        flex: 1; max-width: 320px; padding: 8px 12px; border: 1px solid #d0d5dd;
+        border-radius: 8px; font-size: 14px;
+      }
+      button {
+        padding: 8px 14px; border-radius: 8px; border: 1px solid #d0d5dd;
+        background: #fff; font-size: 14px; cursor: pointer;
+      }
+      button:hover { border-color: #2563eb; color: #2563eb; }
+      button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+      button.primary:hover { background: #1d4ed8; color: #fff; }
+      table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 10px; overflow: hidden; }
+      th, td { text-align: left; padding: 12px 14px; font-size: 13px; border-bottom: 1px solid #eaecf0; }
+      th { background: #f9fafb; color: #667085; font-weight: 500; }
+      .badge { padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #ecfdf3; color: #067647; }
+      .modal-mask {
+        position: fixed; inset: 0; background: rgba(16, 24, 40, 0.45);
+        display: none; align-items: center; justify-content: center;
+      }
+      .modal-mask.open { display: flex; }
+      .modal { background: #fff; width: 420px; border-radius: 12px; padding: 22px; }
+      .modal h2 { font-size: 16px; margin: 0 0 8px; }
+      .modal p { color: #667085; font-size: 13px; line-height: 1.7; }
+      .modal .foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+      .toast {
+        position: fixed; right: 24px; bottom: 24px; background: #101828; color: #fff;
+        padding: 10px 16px; border-radius: 8px; font-size: 13px;
+        opacity: 0; transform: translateY(8px); transition: all 0.25s;
+      }
+      .toast.show { opacity: 1; transform: translateY(0); }
+      .panel[hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <nav>
+        <div class="logo">XLB 网络规划</div>
+        <a href="#" data-page="expansion">门店拓展</a>
+        <a href="#" data-page="tuning" class="active">调优地图</a>
+        <a href="#" data-page="report">报表中心</a>
+      </nav>
+
+      <main>
+        <h1 id="page-title">调优地图</h1>
+        <div class="crumb">首页 / <span id="crumb">调优地图</span></div>
+
+        <section class="panel" id="panel-tuning">
+          <div class="toolbar">
+            <input type="search" id="search" placeholder="搜索站点名称或编码" />
+            <button id="btn-search">查询</button>
+            <button class="primary" id="btn-recheck" data-testid="btn-recheck">网规复勘</button>
+            <button id="btn-load">加载数据</button>
+          </div>
+          <table>
+            <thead>
+              <tr><th>站点名称</th><th>站点编码</th><th>覆盖类型</th><th>状态</th></tr>
+            </thead>
+            <tbody id="rows">
+              <tr><td>杭州西湖基站</td><td>HZ-0001</td><td>城区</td><td><span class="badge">正常</span></td></tr>
+              <tr><td>宁波鄞州基站</td><td>NB-0017</td><td>郊区</td><td><span class="badge">正常</span></td></tr>
+              <tr><td>温州鹿城基站</td><td>WZ-0042</td><td>城区</td><td><span class="badge">正常</span></td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section class="panel" id="panel-expansion" hidden>
+          <p style="color:#667085;font-size:14px">门店拓展列表（演示页面）</p>
+        </section>
+
+        <section class="panel" id="panel-report" hidden>
+          <p style="color:#667085;font-size:14px">报表中心（演示页面）</p>
+        </section>
+      </main>
+    </div>
+
+    <div class="modal-mask" id="modal">
+      <div class="modal" role="dialog" aria-modal="true">
+        <h2>网规复勘</h2>
+        <p>将对当前筛选范围内的站点发起网规复勘，并生成复核表。演示环境不会发起真实请求。</p>
+        <div class="foot">
+          <button id="btn-cancel">取消</button>
+          <button class="primary" id="btn-export">导出复核表</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+
+      function toast(text) {
+        const el = $('toast');
+        el.textContent = text;
+        el.classList.add('show');
+        clearTimeout(el._t);
+        el._t = setTimeout(() => el.classList.remove('show'), 1800);
+      }
+
+      document.querySelectorAll('nav a').forEach((a) => {
+        a.addEventListener('click', (e) => {
+          e.preventDefault();
+          document.querySelectorAll('nav a').forEach((x) => x.classList.remove('active'));
+          a.classList.add('active');
+          const page = a.dataset.page;
+          const title = a.textContent.trim();
+          $('page-title').textContent = title;
+          $('crumb').textContent = title;
+          for (const p of ['tuning', 'expansion', 'report']) {
+            $('panel-' + p).hidden = p !== page;
+          }
+        });
+      });
+
+      $('btn-recheck').addEventListener('click', () => $('modal').classList.add('open'));
+      $('btn-cancel').addEventListener('click', () => $('modal').classList.remove('open'));
+
+      $('btn-search').addEventListener('click', () => {
+        toast('已按「' + $('search').value + '」筛选');
+      });
+
+      // 异步加载：用来验证 wait 步骤
+      $('btn-load').addEventListener('click', () => {
+        setTimeout(() => {
+          const tr = document.createElement('tr');
+          tr.innerHTML =
+            '<td>绍兴柯桥基站</td><td>SX-0088</td><td>乡镇</td><td><span class="badge">正常</span></td>';
+          tr.id = 'row-loaded';
+          $('rows').appendChild(tr);
+          toast('数据加载完成');
+        }, 800);
+      });
+
+      // 下载：用来验证 download 步骤
+      $('btn-export').addEventListener('click', () => {
+        const csv = '站点名称,站点编码,覆盖类型\n杭州西湖基站,HZ-0001,城区\n宁波鄞州基站,NB-0017,郊区\n';
+        const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = '网规复勘_复核表.csv';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        $('modal').classList.remove('open');
+        toast('复核表已导出');
+      });
+    </script>
+  </body>
+</html>

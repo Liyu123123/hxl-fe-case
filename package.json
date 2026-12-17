@@ -1,0 +1,21 @@
+{
+  "name": "ai-test-platform",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "最小骨架：用例导入 -> AI 编译成 DSL 步骤 -> Playwright 执行 -> 每步截图 -> 报告",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.mjs",
+    "dev": "node --env-file-if-exists=.env server/index.mjs",
+    "test": "node --test --test-concurrency=1 test/*.test.mjs",
+    "smoke": "node --env-file-if-exists=.env scripts/smoke.mjs",
+    "ui-smoke": "node --env-file-if-exists=.env scripts/ui-smoke.mjs",
+    "probe": "node --env-file-if-exists=.env scripts/probe-midscene.mjs",
+    "verify:midscene": "node --env-file-if-exists=.env scripts/verify-midscene.mjs",
+    "browser:install": "playwright install chromium"
+  },
+  "dependencies": {
+    "@midscene/web": "1.19.1",
+    "playwright": "^1.65.0"
+  }
+}

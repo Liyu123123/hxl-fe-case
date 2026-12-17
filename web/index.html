@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI 自动化测试平台 · 骨架</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">AI 测试平台 <span class="tag">MVP</span></div>
+        <div class="health" id="health">检查环境中…</div>
+
+        <div class="section-title">
+          <span>用例</span>
+          <button id="btn-new">+ 新建</button>
+        </div>
+        <ul class="side-list" id="case-list"></ul>
+
+        <div class="section-title">
+          <span>执行记录</span>
+          <button id="btn-sync-runs">同步</button>
+        </div>
+        <ul class="side-list" id="run-list"></ul>
+      </aside>
+
+      <main>
+        <div class="tabs">
+          <button data-tab="design" class="active">用例设计</button>
+          <button data-tab="run">执行</button>
+          <button data-tab="report">报告</button>
+        </div>
+
+        <!-- 用例设计 -->
+        <section class="tab-body" id="tab-design">
+          <div class="row">
+            <input id="case-name" class="grow-2" placeholder="用例名称，例如：网规复勘导出复核表" />
+            <input id="case-url" placeholder="baseUrl，例如 http://localhost:3999" />
+          </div>
+
+          <div class="grid2">
+            <div class="card">
+              <label>自然语言用例 <span class="hint" style="margin:0">一行一步</span></label>
+              <textarea id="nl" rows="14" placeholder="1. 打开 /fixture/
+2. 点击 左侧菜单中的「调优地图」
+3. 断言 网规复勘 可见
+4. 下载 导出复核表"></textarea>
+              <div class="actions">
+                <button id="btn-compile" class="primary">AI 编译成步骤</button>
+                <button id="btn-demo">载入示例</button>
+                <button id="btn-save">保存用例</button>
+              </div>
+              <div class="hint" id="compile-hint"></div>
+            </div>
+
+            <div class="card">
+              <label>步骤 DSL <span class="hint" style="margin:0">可编辑，执行前以后端校验为准</span></label>
+              <textarea id="steps" class="mono" rows="14" spellcheck="false"></textarea>
+              <div class="actions">
+                <button id="btn-run" class="primary">执行用例</button>
+                <button id="btn-validate">校验</button>
+                <span class="hint" id="run-hint"></span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 执行 -->
+        <section class="tab-body" id="tab-run" hidden>
+          <div class="summary" id="run-summary"></div>
+          <div class="steps" id="run-steps">
+            <div class="empty-state">还没有执行。切到「用例设计」点「执行用例」。</div>
+          </div>
+        </section>
+
+        <!-- 报告 -->
+        <section class="tab-body" id="tab-report" hidden>
+          <div id="report"></div>
+        </section>
+      </main>
+    </div>
+
+    <div class="lightbox" id="lightbox"><img alt="" /></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

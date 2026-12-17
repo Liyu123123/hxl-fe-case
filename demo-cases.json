@@ -1,0 +1,46 @@
+{
+  "cases": [
+    {
+      "caseId": "case_demo_recheck",
+      "name": "网规复勘并导出复核表",
+      "baseUrl": "http://localhost:3999",
+      "nl": "1. 打开 /fixture/\n2. 点击 左侧菜单中的「调优地图」\n3. 断言 网规复勘按钮 可见\n4. 点击 网规复勘\n5. 断言 导出复核表 可见\n6. 下载 导出复核表\n7. 断言 复核表已导出 可见",
+      "steps": [
+        { "action": "goto", "url": "/fixture/" },
+        {
+          "action": "click",
+          "target": "左侧菜单中的「调优地图」",
+          "locator": { "role": "link", "name": "调优地图" }
+        },
+        { "action": "assert", "target": "网规复勘按钮", "assert": { "type": "visible" } },
+        { "action": "click", "target": "网规复勘" },
+        { "action": "assert", "target": "导出复核表", "assert": { "type": "visible" } },
+        { "action": "download", "target": "导出复核表" },
+        { "action": "assert", "target": "复核表已导出", "assert": { "type": "visible" } }
+      ]
+    },
+    {
+      "caseId": "case_demo_search",
+      "name": "站点搜索与异步加载",
+      "baseUrl": "http://localhost:3999",
+      "nl": "1. 打开 /fixture/\n2. 在 搜索站点名称或编码 输入 杭州\n3. 点击 查询\n4. 点击 加载数据\n5. 断言 绍兴柯桥基站 可见",
+      "steps": [
+        { "action": "goto", "url": "/fixture/" },
+        { "action": "input", "target": "搜索站点名称或编码", "value": "杭州" },
+        { "action": "click", "target": "查询" },
+        { "action": "click", "target": "加载数据" },
+        { "action": "assert", "target": "绍兴柯桥基站", "assert": { "type": "visible" } }
+      ]
+    },
+    {
+      "caseId": "case_demo_fail",
+      "name": "失败示例：断言不存在的按钮",
+      "baseUrl": "http://localhost:3999",
+      "nl": "1. 打开 /fixture/\n2. 断言 导出报告按钮 可见",
+      "steps": [
+        { "action": "goto", "url": "/fixture/" },
+        { "action": "assert", "target": "导出报告按钮", "assert": { "type": "visible" } }
+      ]
+    }
+  ]
+}
