@@ -1,6 +1,8 @@
 const $ = (sel) => document.querySelector(sel);
-const LS_CASES = 'atp.cases.v1';
-const LS_RUNS = 'atp.runs.v1';
+const LS_CASES = 'atp.cases.v2';
+const LS_RUNS = 'atp.runs.v2';
+// 旧版历史数据键（2026-12-18 清理历史，加载时一次性移除）
+const LEGACY_LS_KEYS = ['atp.cases.v1', 'atp.runs.v1'];
 
 const state = {
   cases: [],
@@ -8,6 +10,17 @@ const state = {
   run: null,
   timer: null,
   runsIndex: [],
+  step: 1,
+  providers: [],
+  selectedProvider: '',
+  settings: null,
+  health: null,
+  authStatus: null,
+  nutStatus: null,
+  authTimer: null,
+  nutTimer: null,
+  serverStale: false,
+  aiFormFilled: false,
 };
 
 /* ---------------- 基础工具 ---------------- */
@@ -31,6 +44,12 @@ const esc = (v) =>
 const shotUrl = (p) => (!p ? '' : p.startsWith('/') ? p : '/' + p);
 
 const fmtMs = (ms) => (ms == null ? '-' : ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`);
+
+const fmtTime = (iso) => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString('zh-CN', { hour12: false });
+};
 
 function loadCases() {
   try {
@@ -66,38 +85,145 @@ function addRunToIndex(record) {
   state.runsIndex = [item, ...state.runsIndex.filter((r) => r.runId !== item.runId)];
   saveRunsIndex();
   renderRunList();
+  renderStepper();
+}
+
+/* ---------------- 步骤条 ---------------- */
+
+function stepDoneMap() {
+  const s = state.settings || {};
+  const v = s.values || {};
+  const secret = s.secretSet || {};
+  return {
+    1: Boolean(
+      secret.MIDSCENE_MODEL_API_KEY &&
+        v.MIDSCENE_MODEL_NAME &&
+        v.MIDSCENE_MODEL_FAMILY &&
+        v.MIDSCENE_MODEL_BASE_URL,
+    ),
+    2: Boolean(state.health?.auth?.exists),
+    3: Boolean(state.health?.nut?.exists),
+    4: state.cases.length > 0,
+    5: state.runsIndex.length > 0,
+  };
+}
+
+function firstIncompleteStep() {
+  const done = stepDoneMap();
+  for (const n of [1, 2, 3, 4]) {
+    if (!done[n]) return n;
+  }
+  return 5;
+}
+
+function renderStepper() {
+  const done = stepDoneMap();
+  document.querySelectorAll('#stepper li').forEach((li) => {
+    const n = Number(li.dataset.step);
+    li.classList.toggle('active', n === state.step);
+    li.classList.toggle('done', Boolean(done[n]));
+    const num = li.querySelector('.step-num');
+    if (num) num.textContent = done[n] ? '✓' : String(n);
+    const btn = li.querySelector('button');
+    if (btn) btn.setAttribute('aria-current', n === state.step ? 'step' : 'false');
+  });
+  const badge = (sel, n) => {
+    const el = $(sel);
+    if (!el) return;
+    el.className = 'chip ' + (done[n] ? 'ok' : 'warn');
+    el.textContent = done[n] ? '已完成' : '未完成';
+  };
+  badge('#step1-badge', 1);
+  badge('#step2-badge', 2);
+  badge('#step3-badge', 3);
+  badge('#step4-badge', 4);
+  renderNutImportAuthBox();
+}
+
+async function switchStep(n) {
+  const next = Math.min(5, Math.max(1, Number(n) || 1));
+  state.step = next;
+  for (let i = 1; i <= 5; i++) {
+    const el = $('#step-' + i);
+    if (el) el.hidden = i !== next;
+  }
+  renderStepper();
+
+  if (next === 1) {
+    fillAiForm(false);
+    renderProviders();
+    renderAiCurrent();
+  } else if (next === 2) {
+    await loadAuthStatus();
+  } else if (next === 3) {
+    await loadNutStatus();
+  } else if (next === 4) {
+    prefillNutImportForm();
+  } else if (next === 5) {
+    renderCaseList();
+    renderRunList();
+  }
+
+  try {
+    const hash = next === 1 ? '' : `#step-${next}`;
+    history.replaceState(null, '', location.pathname + location.search + hash);
+  } catch {
+    // 忽略 history 不可用
+  }
+}
+
+async function refreshStatus() {
+  try {
+    const [health, settings] = await Promise.all([api('/api/health'), api('/api/settings')]);
+    state.health = health;
+    state.settings = settings;
+  } catch {
+    // 后端可能没起，保留旧状态
+  }
+  renderHealth();
+  renderStepper();
+  renderAiCurrent();
+  renderNutImportAuthBox();
 }
 
 /* ---------------- 侧边栏 ---------------- */
 
-async function renderHealth() {
+function renderHealth() {
   const el = $('#health');
-  try {
-    const h = await api('/api/health');
-    const p = h.providers || {};
-    // 三种状态要分开说：没装 / 装了但没启用 / 已启用
-    const midsceneLabel = p.locateBroken
-      ? '加载失败'
-      : p.midsceneInstalled
-        ? p.locate === 'midscene' ? '已启用' : '已安装（未启用）'
-        : '未安装';
-    const midsceneDot = p.locateBroken ? 'bad' : p.midsceneInstalled ? (p.locate === 'midscene' ? 'ok' : 'warn') : 'bad';
-    const hint = p.midsceneInstalled && p.locate !== 'midscene'
-      ? '<div class="tip">在 .env 里设置 AI_PROVIDER=midscene 后重启服务</div>'
-      : p.locateBroken
-        ? `<div class="tip">${esc(p.midsceneError || '')}</div>`
-        : '';
-    el.innerHTML = `
-      <div><span class="dot ${h.browser.installed ? 'ok' : 'bad'}"></span>Playwright ${esc(h.playwrightVersion)}</div>
-      <div><span class="dot ${h.browser.installed ? 'ok' : 'bad'}"></span>Chromium ${h.browser.installed ? '已就绪' : '未安装'}</div>
-      <div><span class="dot ${p.locate === 'midscene' ? 'ok' : 'warn'}"></span>定位层：${esc(p.locate || 'mock')}</div>
-      <div><span class="dot ${midsceneDot}"></span>Midscene ${midsceneLabel}</div>
-      <div class="muted">模型：${esc(p.model || '—')}${p.modelHost ? ` @ ${esc(p.modelHost)}` : ''}</div>
-      <div><span class="dot ${p.llm ? 'ok' : 'warn'}"></span>LLM 编译：${esc(p.llm || '规则模式')}</div>
-      ${hint}`;
-  } catch (err) {
-    el.innerHTML = `<div><span class="dot bad"></span>后端未连接：${esc(err.message)}</div>`;
+  const h = state.health;
+  if (!h) {
+    el.innerHTML = '<div><span class="dot bad"></span>后端未连接</div>';
+    return;
   }
+  const p = h.providers || {};
+  // 三种状态要分开说：没装 / 装了但没启用 / 已启用
+  const midsceneLabel = p.locateBroken
+    ? '加载失败'
+    : p.midsceneInstalled
+      ? p.locate === 'midscene' ? '已启用' : '已安装（未启用）'
+      : '未安装';
+  const midsceneDot = p.locateBroken ? 'bad' : p.midsceneInstalled ? (p.locate === 'midscene' ? 'ok' : 'warn') : 'bad';
+  const hint = p.midsceneInstalled && p.locate !== 'midscene'
+    ? '<div class="tip">在第 1 步保存 AI 配置后启用</div>'
+    : p.locateBroken
+      ? `<div class="tip">${esc(p.midsceneError || '')}</div>`
+      : '';
+  const a = h.auth || {};
+  const authLabel = a.exists ? `已保存（${a.cookies} 个 Cookie）` : '未保存';
+  const authTip = a.exists ? '' : '<div class="tip">在第 2 步完成测试环境登录授权</div>';
+  const n = h.nut || {};
+  const nutLabel = n.exists ? '已登录' : '未登录';
+  const nutTip = n.exists ? '' : '<div class="tip">在第 3 步完成坚果平台授权</div>';
+  el.innerHTML = `
+    <div><span class="dot ${h.browser.installed ? 'ok' : 'bad'}"></span>Playwright ${esc(h.playwrightVersion)}</div>
+    <div><span class="dot ${h.browser.installed ? 'ok' : 'bad'}"></span>Chromium ${h.browser.installed ? '已就绪' : '未安装'}</div>
+    <div><span class="dot ${p.locate === 'midscene' ? 'ok' : 'warn'}"></span>定位层：${esc(p.locate || 'mock')}</div>
+    <div><span class="dot ${midsceneDot}"></span>Midscene ${midsceneLabel}</div>
+    <div class="muted">模型：${esc(p.model || '—')}${p.modelHost ? ` @ ${esc(p.modelHost)}` : ''}</div>
+    <div><span class="dot ${p.llm ? 'ok' : 'warn'}"></span>LLM 编译：${esc(p.llm || '规则模式')}</div>
+    <div><span class="dot ${a.exists ? 'ok' : 'warn'}"></span>登录态：${esc(authLabel)}</div>
+    <div><span class="dot ${n.exists ? 'ok' : 'warn'}"></span>坚果登录态：${esc(nutLabel)}</div>
+    ${hint}${authTip}${nutTip}`;
 }
 
 function renderCaseList() {
@@ -116,7 +242,10 @@ function renderCaseList() {
     .join('');
 
   ul.querySelectorAll('li[data-id]').forEach((li) => {
-    li.onclick = () => selectCase(li.dataset.id);
+    li.onclick = () => {
+      selectCase(li.dataset.id);
+      switchStep(5);
+    };
   });
 }
 
@@ -139,8 +268,532 @@ function renderRunList() {
     .join('');
 
   ul.querySelectorAll('li[data-run]').forEach((li) => {
-    li.onclick = () => openRun(li.dataset.run);
+    li.onclick = () => {
+      switchStep(5);
+      openRun(li.dataset.run);
+    };
   });
+}
+
+/* ---------------- 第一步：配置 AI Key ---------------- */
+
+function matchProviderId(v) {
+  if (!v) return '';
+  return (
+    state.providers.find(
+      (p) => p.model === v.MIDSCENE_MODEL_NAME && p.family === v.MIDSCENE_MODEL_FAMILY,
+    )?.id || ''
+  );
+}
+
+function renderProviders() {
+  const grid = $('#provider-grid');
+  if (!grid) return;
+  if (!state.providers.length) {
+    grid.innerHTML =
+      '<div class="hint">无法读取模型列表，请确认本地服务已重启（<code>npm start</code>）后刷新页面。</div>';
+    return;
+  }
+  const cards = state.providers
+    .map(
+      (p) => `<button type="button" class="provider-card ${state.selectedProvider === p.id ? 'selected' : ''}" data-provider="${esc(p.id)}">
+        <span class="p-name">${esc(p.name)}</span>
+        <span class="p-model">${esc(p.label || p.model)}</span>
+        ${p.experimental ? '<span class="p-tag">实验性</span>' : ''}
+      </button>`,
+    )
+    .join('');
+  const custom = `<button type="button" class="provider-card ${state.selectedProvider === 'custom' ? 'selected' : ''}" data-provider="custom">
+      <span class="p-name">自定义（OpenAI 兼容）</span>
+      <span class="p-model">手动填写 Base URL / 模型 / family</span>
+    </button>`;
+  grid.innerHTML = cards + custom;
+  grid.querySelectorAll('.provider-card').forEach((card) => {
+    card.onclick = () => selectProvider(card.dataset.provider);
+  });
+}
+
+function selectProvider(id) {
+  state.selectedProvider = id;
+  if (id !== 'custom') {
+    const p = state.providers.find((x) => x.id === id);
+    if (p) {
+      $('#ai-model-name').value = p.model || '';
+      $('#ai-model-family').value = p.family || '';
+      $('#ai-base-url').value = p.baseUrl || '';
+    }
+  }
+  renderProviders();
+  updateProviderHint();
+  $('#ai-key').focus();
+}
+
+function updateProviderHint() {
+  const hint = $('#ai-provider-hint');
+  if (!hint) return;
+  const p = state.providers.find((x) => x.id === state.selectedProvider);
+  if (!p) {
+    hint.textContent = '请选择一个模型供应商；也可以点「自定义」手动填写任意 OpenAI 兼容配置。';
+    return;
+  }
+  hint.innerHTML =
+    `API Key 获取：${esc(p.keyHint || '对应平台控制台')}` +
+    (p.note ? `<br/><strong>注意：</strong>${esc(p.note)}` : '');
+}
+
+function fillAiForm(force = false) {
+  if (state.aiFormFilled && !force) return;
+  const s = state.settings || {};
+  const v = s.values || {};
+  const secret = s.secretSet || {};
+  $('#ai-model-name').value = v.MIDSCENE_MODEL_NAME || '';
+  $('#ai-model-family').value = v.MIDSCENE_MODEL_FAMILY || '';
+  $('#ai-base-url').value = v.MIDSCENE_MODEL_BASE_URL || '';
+  const keyEl = $('#ai-key');
+  keyEl.value = '';
+  keyEl.placeholder = secret.MIDSCENE_MODEL_API_KEY
+    ? `已配置（${v.MIDSCENE_MODEL_API_KEY || '****'}，留空不修改）`
+    : '未配置，请填写 API Key';
+  $('#ai-use-for-llm').checked = !s.llmEnabled || Boolean(secret.LLM_API_KEY);
+  state.selectedProvider = matchProviderId(v);
+  renderProviders();
+  updateProviderHint();
+  renderAiCurrent();
+  state.aiFormFilled = true;
+}
+
+function renderAiCurrent() {
+  const el = $('#ai-current');
+  if (!el) return;
+  const s = state.settings;
+  if (!s) {
+    el.textContent = '';
+    return;
+  }
+  const v = s.values || {};
+  const secret = s.secretSet || {};
+  const hasKey = Boolean(secret.MIDSCENE_MODEL_API_KEY);
+  const lines = [];
+  if (hasKey && v.MIDSCENE_MODEL_NAME) {
+    lines.push(
+      `当前视觉模型：<code>${esc(v.MIDSCENE_MODEL_NAME)}</code> · family <code>${esc(v.MIDSCENE_MODEL_FAMILY || '—')}</code> · Base URL <code>${esc(v.MIDSCENE_MODEL_BASE_URL || '—')}</code>`,
+    );
+  } else {
+    lines.push('当前视觉模型：未配置（保存后生效）');
+  }
+  lines.push(`API Key：${hasKey ? `已配置（${esc(v.MIDSCENE_MODEL_API_KEY || '****')}）` : '未配置'}`);
+  if (s.llmEnabled) {
+    lines.push(
+      `AI 编译模型：<code>${esc(v.LLM_MODEL || '—')}</code> · Base URL <code>${esc(v.LLM_BASE_URL || '—')}</code>`,
+    );
+  } else {
+    lines.push('AI 编译模型：未配置（使用规则解析）');
+  }
+  lines.push('配置保存在本地 <code>.auth/settings.json</code>，不会进仓库');
+  el.innerHTML = lines.join('<br/>');
+}
+
+async function saveAiSettings() {
+  const hint = $('#ai-hint');
+  hint.className = 'hint';
+  const model = $('#ai-model-name').value.trim();
+  const family = $('#ai-model-family').value.trim();
+  const baseUrl = $('#ai-base-url').value.trim();
+  const apiKey = $('#ai-key').value.trim();
+  const useForLlm = $('#ai-use-for-llm').checked;
+
+  if (!model || !family || !baseUrl) {
+    hint.className = 'hint warn';
+    hint.textContent = '请先选择模型供应商，或完整填写模型名称、family 与 Base URL';
+    return;
+  }
+  if (!apiKey && !state.settings?.secretSet?.MIDSCENE_MODEL_API_KEY) {
+    hint.className = 'hint warn';
+    hint.textContent = '请填写 API Key';
+    $('#ai-key').focus();
+    return;
+  }
+
+  const patch = {
+    AI_PROVIDER: 'midscene',
+    MIDSCENE_MODEL_NAME: model,
+    MIDSCENE_MODEL_FAMILY: family,
+    MIDSCENE_MODEL_BASE_URL: baseUrl,
+  };
+  if (apiKey) patch.MIDSCENE_MODEL_API_KEY = apiKey;
+  if (useForLlm) {
+    patch.LLM_MODEL = model;
+    patch.LLM_BASE_URL = baseUrl;
+    if (apiKey) patch.LLM_API_KEY = apiKey;
+    else if (state.settings?.secretSet?.MIDSCENE_MODEL_API_KEY) patch.reuseMidsceneKeyForLlm = true;
+  }
+
+  const btn = $('#btn-save-ai');
+  btn.disabled = true;
+  hint.textContent = '保存中…';
+  try {
+    const res = await api('/api/settings', { method: 'PUT', body: JSON.stringify(patch) });
+    state.settings = res;
+    state.aiFormFilled = false;
+    fillAiForm(true);
+    await refreshStatus();
+    hint.className = 'hint';
+    hint.textContent = res.changed?.length ? `已保存 ${res.changed.length} 项配置` : '没有修改';
+  } catch (err) {
+    hint.className = 'hint warn';
+    hint.textContent = '保存失败：' + err.message;
+  } finally {
+    btn.disabled = state.serverStale;
+  }
+}
+
+/* ---------------- 第二步：测试环境授权 ---------------- */
+
+async function loadAuthStatus() {
+  const box = $('#auth-status');
+  try {
+    const s = await api('/api/auth/status');
+    if (typeof s?.exists !== 'boolean') {
+      throw new Error('本地服务版本过旧，请重启 npm start 后刷新页面');
+    }
+    state.authStatus = s;
+    renderAuthStatus();
+    if (s.job?.running) startAuthPolling();
+  } catch (err) {
+    box.className = 'status-box bad';
+    box.textContent = '读取授权状态失败：' + err.message;
+  }
+}
+
+function renderAuthStatus() {
+  const s = state.authStatus;
+  if (!s) return;
+  const box = $('#auth-status');
+  const btn = $('#btn-auth-login');
+  const log = $('#auth-log');
+  const hint = $('#auth-hint');
+  const note = $('#auth-reauth-note');
+  const urlInput = $('#auth-url');
+  if (!urlInput.value) urlInput.value = s.defaultUrl || '';
+
+  const job = s.job || {};
+  if (job.running) {
+    box.className = 'status-box warn';
+    box.textContent = '授权窗口已打开，请在弹出的浏览器窗口中完成登录…（最多等待 5 分钟）';
+    btn.disabled = true;
+    btn.textContent = '授权中…';
+  } else if (s.exists) {
+    box.className = 'status-box ok';
+    box.innerHTML = `已授权 · 保存时间 ${esc(fmtTime(s.savedAt))} · ${Number(s.cookies) || 0} 个 Cookie · ${Number(s.origins) || 0} 个站点`;
+    btn.disabled = state.serverStale;
+    btn.textContent = '重新授权';
+  } else {
+    box.className = 'status-box warn';
+    box.textContent = '未授权：执行用例前需要先完成测试环境登录授权';
+    btn.disabled = state.serverStale;
+    btn.textContent = '开始授权';
+  }
+  note.hidden = !s.exists;
+
+  if (job.log?.length) {
+    log.hidden = false;
+    log.textContent = job.log.join('\n');
+    log.scrollTop = log.scrollHeight;
+  } else {
+    log.hidden = true;
+  }
+  if (!job.running && job.finishedAt) {
+    if (job.ok) {
+      hint.className = 'hint';
+      hint.textContent = '最近一次授权成功';
+    } else {
+      hint.className = 'hint warn';
+      hint.textContent = '最近一次授权未完成（窗口被关闭或超时）；之前的授权数据已清空，请重试';
+    }
+  }
+}
+
+async function startAuthLogin() {
+  const hint = $('#auth-hint');
+  const url = $('#auth-url').value.trim();
+  const existing = Boolean(state.health?.auth?.exists || state.authStatus?.exists);
+  if (existing && !window.confirm('重新授权会先清空当前的测试环境授权数据，确定继续？')) return;
+
+  const btn = $('#btn-auth-login');
+  btn.disabled = true;
+  hint.className = 'hint';
+  hint.textContent = '正在打开授权窗口…';
+  try {
+    const res = await api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    });
+    if (!res?.ok) throw new Error('本地服务版本过旧，请重启 npm start 后刷新页面');
+    hint.textContent = res.cleared ? '已清空之前的授权数据，授权窗口已打开' : '授权窗口已打开';
+    state.authStatus = {
+      ...(state.authStatus || {}),
+      exists: false,
+      job: res.job,
+      defaultUrl: res.url || (state.authStatus || {}).defaultUrl,
+    };
+    renderAuthStatus();
+    hint.className = 'hint';
+    hint.textContent = res.cleared ? '已清空之前的授权数据，授权窗口已打开' : '授权窗口已打开';
+    startAuthPolling();
+  } catch (err) {
+    hint.className = 'hint warn';
+    hint.textContent = err.message;
+    btn.disabled = state.serverStale;
+  }
+}
+
+function startAuthPolling() {
+  clearInterval(state.authTimer);
+  state.authTimer = setInterval(async () => {
+    try {
+      const s = await api('/api/auth/status');
+      if (typeof s?.exists !== 'boolean') return;
+      state.authStatus = s;
+      renderAuthStatus();
+      if (!s.job?.running && s.job?.finishedAt) {
+        clearInterval(state.authTimer);
+        state.authTimer = null;
+        await refreshStatus();
+        await loadAuthStatus();
+      }
+    } catch {
+      // 轮询期间网络抖动，下一轮再试
+    }
+  }, 1000);
+}
+
+/* ---------------- 第三步：坚果平台授权 ---------------- */
+
+async function loadNutStatus() {
+  const box = $('#nut-auth-status');
+  try {
+    const s = await api('/api/nut/status');
+    if (typeof s?.exists !== 'boolean') {
+      throw new Error('本地服务版本过旧，请重启 npm start 后刷新页面');
+    }
+    state.nutStatus = s;
+    renderNutStatus();
+    if (s.job?.running) startNutPolling();
+  } catch (err) {
+    box.className = 'status-box bad';
+    box.textContent = '读取坚果授权状态失败：' + err.message;
+  }
+}
+
+function renderNutStatus() {
+  const s = state.nutStatus;
+  if (!s) return;
+  const box = $('#nut-auth-status');
+  const btn = $('#btn-nut-login');
+  const log = $('#nut-auth-log');
+  const hint = $('#nut-auth-hint');
+  const note = $('#nut-reauth-note');
+  const urlInput = $('#nut-url');
+  if (!urlInput.value) urlInput.value = s.defaultUrl || '';
+
+  const job = s.job || {};
+  if (job.running) {
+    box.className = 'status-box warn';
+    box.textContent = '坚果授权窗口已打开，请在浏览器窗口中完成登录…（登录后会自动读取 token 并保存）';
+    btn.disabled = true;
+    btn.textContent = '授权中…';
+  } else if (s.exists) {
+    box.className = 'status-box ok';
+    box.innerHTML = `已授权 · 保存时间 ${esc(fmtTime(s.savedAt))}`;
+    btn.disabled = state.serverStale;
+    btn.textContent = '重新授权';
+  } else {
+    box.className = 'status-box warn';
+    box.textContent = '未授权：导入坚果平台用例前需要先完成坚果平台授权';
+    btn.disabled = state.serverStale;
+    btn.textContent = '开始授权';
+  }
+  note.hidden = !s.exists;
+
+  if (job.log?.length) {
+    log.hidden = false;
+    log.textContent = job.log.join('\n');
+    log.scrollTop = log.scrollHeight;
+  } else {
+    log.hidden = true;
+  }
+  if (!job.running && job.finishedAt) {
+    if (job.ok) {
+      hint.className = 'hint';
+      hint.textContent = '最近一次坚果授权成功';
+    } else {
+      hint.className = 'hint warn';
+      hint.textContent = '最近一次坚果授权未完成（窗口被关闭或超时）；之前的授权数据已清空，请重试';
+    }
+  }
+}
+
+async function startNutLogin() {
+  const hint = $('#nut-auth-hint');
+  const url = $('#nut-url').value.trim();
+  const existing = Boolean(state.health?.nut?.exists || state.nutStatus?.exists);
+  if (existing && !window.confirm('重新授权会先清空之前的坚果平台授权数据，确定继续？')) return;
+
+  const btn = $('#btn-nut-login');
+  btn.disabled = true;
+  hint.className = 'hint';
+  hint.textContent = '正在打开坚果授权窗口…';
+  try {
+    const res = await api('/api/nut/login', {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    });
+    if (!res?.ok) throw new Error('本地服务版本过旧，请重启 npm start 后刷新页面');
+    hint.textContent = res.cleared ? '已清空之前的坚果授权数据，授权窗口已打开' : '坚果授权窗口已打开';
+    state.nutStatus = {
+      ...(state.nutStatus || {}),
+      exists: false,
+      job: res.job,
+      defaultUrl: res.url || (state.nutStatus || {}).defaultUrl,
+    };
+    renderNutStatus();
+    hint.className = 'hint';
+    hint.textContent = res.cleared ? '已清空之前的坚果授权数据，授权窗口已打开' : '坚果授权窗口已打开';
+    startNutPolling();
+  } catch (err) {
+    hint.className = 'hint warn';
+    hint.textContent = err.message;
+    btn.disabled = state.serverStale;
+  }
+}
+
+function startNutPolling() {
+  clearInterval(state.nutTimer);
+  state.nutTimer = setInterval(async () => {
+    try {
+      const s = await api('/api/nut/status');
+      if (typeof s?.exists !== 'boolean') return;
+      state.nutStatus = s;
+      renderNutStatus();
+      if (!s.job?.running && s.job?.finishedAt) {
+        clearInterval(state.nutTimer);
+        state.nutTimer = null;
+        await refreshStatus();
+        await loadNutStatus();
+      }
+    } catch {
+      // 轮询期间网络抖动，下一轮再试
+    }
+  }, 1000);
+}
+
+/* ---------------- 第四步：坚果链接导入 ---------------- */
+
+function prefillNutImportForm() {
+  const linkEl = $('#nut-link');
+  if (linkEl && !linkEl.value) linkEl.value = 'https://nut.xlbsoft.com/case/repo?id=1482118';
+  const baseEl = $('#nut-baseurl');
+  if (baseEl && !baseEl.value) {
+    const fromCase = $('#case-url').value.trim();
+    baseEl.value =
+      localStorage.getItem('atp.nutBaseUrl') ||
+      (fromCase && fromCase !== location.origin ? fromCase : 'https://gdp.ali-test.xlbsoft.com');
+  }
+  renderNutImportAuthBox();
+}
+
+function renderNutImportAuthBox() {
+  const box = $('#nut-import-auth');
+  if (!box) return;
+  const authorized = Boolean(state.health?.nut?.exists);
+  box.className = 'status-box ' + (authorized ? 'ok' : 'warn');
+  box.textContent = authorized
+    ? '坚果平台授权：已授权，可以导入用例'
+    : '坚果平台授权：未授权或已过期，请先到第 3 步完成授权';
+  const btn = $('#btn-goto-nut-auth');
+  if (btn) btn.hidden = authorized;
+  const importBtn = $('#btn-nut-import');
+  if (importBtn) importBtn.disabled = state.serverStale;
+}
+
+async function importFromNut() {
+  const link = $('#nut-link').value.trim();
+  const baseUrl = $('#nut-baseurl').value.trim();
+  const hint = $('#nut-hint');
+  const result = $('#nut-import-result');
+  const btn = $('#btn-nut-import');
+  hint.className = 'hint';
+  if (state.serverStale) {
+    hint.className = 'hint warn';
+    hint.textContent = '请先重启本地服务后刷新页面';
+    return;
+  }
+  if (!link) {
+    hint.className = 'hint warn';
+    hint.textContent = '请粘贴坚果用例链接';
+    return;
+  }
+  btn.disabled = true;
+  result.hidden = true;
+  try {
+    hint.textContent = '正在读取坚果用例树…';
+    const data = await api('/api/nut/import', {
+      method: 'POST',
+      body: JSON.stringify({ link, baseUrl }),
+    });
+    const cases = data.cases || [];
+    if (!cases.length) {
+      hint.textContent = `没有读取到可导入的用例（共 ${data.total || 0} 个节点）`;
+      return;
+    }
+    hint.textContent = `读取到 ${cases.length} 条用例，开始编译…`;
+    for (let i = 0; i < cases.length; i++) {
+      const c = cases[i];
+      try {
+        const r = await api('/api/compile', {
+          method: 'POST',
+          body: JSON.stringify({ text: c.nl, baseUrl }),
+        });
+        c.steps = r.steps || [];
+        c.compile = { provider: r.provider, unparsed: r.unparsed || [], warnings: r.warnings || [] };
+      } catch (err) {
+        c.compile = { provider: 'none', unparsed: [], warnings: [err.message] };
+      }
+      hint.textContent = `读取到 ${cases.length} 条用例，编译中 ${i + 1}/${cases.length}…`;
+    }
+
+    let added = 0;
+    for (const c of cases) {
+      const idx = state.cases.findIndex((x) => x.caseId === c.caseId);
+      if (idx >= 0) state.cases[idx] = { ...state.cases[idx], ...c };
+      else {
+        state.cases.push(c);
+        added += 1;
+      }
+    }
+    saveCases();
+    renderCaseList();
+    renderStepper();
+    localStorage.setItem('atp.nutBaseUrl', baseUrl);
+    selectCase(cases[0].caseId);
+    const failed = cases.filter((c) => !c.steps?.length).length;
+    const msg =
+      `已从坚果导入 ${cases.length} 条用例（新增 ${added} 条）` +
+      (failed
+        ? `，其中 ${failed} 条规则编译后没有步骤，可在第 5 步点「AI 编译成步骤」或在第 1 步配置 AI 编译 Key`
+        : '');
+    hint.textContent = msg;
+    result.hidden = false;
+    result.className = 'status-box ' + (failed ? 'warn' : 'ok');
+    result.textContent = msg;
+  } catch (err) {
+    hint.className = 'hint warn';
+    hint.textContent = /登录态|授权|401/.test(err.message)
+      ? `${err.message}；请先到第 3 步重新授权坚果平台`
+      : err.message;
+  } finally {
+    btn.disabled = state.serverStale;
+  }
 }
 
 /* ---------------- 用例编辑 ---------------- */
@@ -183,11 +836,17 @@ async function compile() {
       body: JSON.stringify({ text: $('#nl').value, baseUrl: $('#case-url').value.trim() }),
     });
     $('#steps').value = JSON.stringify(result.steps, null, 2);
+    const isRules = !String(result.provider || '').startsWith('llm');
     const parts = [`编译器：${result.provider}`, `生成 ${result.steps.length} 步`];
     if (result.unparsed?.length) parts.push(`未解析 ${result.unparsed.length} 行`);
     hint.textContent = parts.join(' · ');
 
     const lines = [...(result.warnings || [])];
+    if (isRules && !state.settings?.llmEnabled) {
+      lines.push(
+        '当前未配置 AI 编译模型，走的是规则解析（只适合简单固定句式）；请到第 1 步勾选「同时用于用例编译」并保存 API Key 后再编译',
+      );
+    }
     if (result.unparsed?.length) lines.push('未解析：' + result.unparsed.join(' | '));
     if (lines.length) {
       hint.className = 'hint warn';
@@ -232,10 +891,26 @@ function saveCase() {
     else state.cases.unshift(c);
     saveCases();
     renderCaseList();
+    renderStepper();
     $('#run-hint').textContent = '已保存到 localStorage';
   } catch (err) {
     $('#run-hint').textContent = err.message;
   }
+}
+
+function clearCases() {
+  if (!state.cases.length) {
+    $('#compile-hint').textContent = '当前没有用例';
+    return;
+  }
+  if (!window.confirm(`确定清空全部 ${state.cases.length} 条用例？`)) return;
+  state.cases = [];
+  state.currentId = null;
+  localStorage.removeItem(LS_CASES);
+  newCase();
+  renderCaseList();
+  renderStepper();
+  $('#compile-hint').textContent = '已清空全部用例';
 }
 
 async function validateSteps() {
@@ -451,7 +1126,7 @@ function bindLightbox(root) {
   });
 }
 
-/* ---------------- tab ---------------- */
+/* ---------------- 内部 tab（第五步） ---------------- */
 
 function switchTab(name) {
   document.querySelectorAll('.tabs button').forEach((b) => {
@@ -483,26 +1158,154 @@ async function loadDemo() {
 async function syncRuns() {
   try {
     const { items } = await api('/api/runs');
-    const map = new Map(state.runsIndex.map((r) => [r.runId, r]));
+    const serverIds = new Set(items.map((r) => r.runId));
+    // 以服务端为准：本地索引里服务端已不存在的历史记录直接丢弃（运行中的保留）
+    const kept = state.runsIndex.filter((r) => serverIds.has(r.runId) || r.status === 'running');
+    const map = new Map(kept.map((r) => [r.runId, r]));
     for (const item of items) map.set(item.runId, item);
     state.runsIndex = [...map.values()].sort((a, b) =>
       String(b.startedAt).localeCompare(String(a.startedAt)),
     );
     saveRunsIndex();
     renderRunList();
+    renderStepper();
   } catch {
     // 后端可能没起，忽略
   }
 }
 
+async function clearRuns() {
+  if (!state.runsIndex.length) {
+    $('#compile-hint').textContent = '当前没有执行记录';
+    return;
+  }
+  if (!window.confirm(`确定清空全部 ${state.runsIndex.length} 条执行记录和截图？`)) return;
+  state.runsIndex = [];
+  localStorage.removeItem(LS_RUNS);
+  clearInterval(state.timer);
+  state.timer = null;
+  state.run = null;
+  renderRunList();
+  renderStepper();
+  $('#run-summary').innerHTML = '';
+  $('#run-steps').innerHTML = '<div class="empty-state">还没有执行。切到「用例设计」点「执行用例」。</div>';
+  renderReport(null);
+  try {
+    await api('/api/runs', { method: 'DELETE' });
+  } catch (err) {
+    // 旧版服务端没有删除接口：若服务端本来就没有执行记录，则无需提示
+    let serverRemaining = 0;
+    try {
+      const { items } = await api('/api/runs');
+      serverRemaining = items.length;
+    } catch {
+      serverRemaining = -1;
+    }
+    if (serverRemaining !== 0) {
+      alert(`本地列表已清空，但服务端执行记录清理失败：${err.message}。请重启本地服务后重试。`);
+    }
+  }
+}
+
+async function importCases(file) {
+  try {
+    const data = JSON.parse(await file.text());
+    const list = Array.isArray(data) ? data : Array.isArray(data.cases) ? data.cases : [data];
+    const cases = list.filter((c) => c && typeof c === 'object' && c.name && Array.isArray(c.steps));
+    if (!cases.length) throw new Error('文件里没有可用例（需要 name 和 steps）');
+    let added = 0;
+    for (const c of cases) {
+      const item = { ...c, caseId: c.caseId || `case_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` };
+      const idx = state.cases.findIndex((x) => x.caseId === item.caseId);
+      if (idx >= 0) state.cases[idx] = { ...state.cases[idx], ...item };
+      else {
+        state.cases.unshift(item);
+        added += 1;
+      }
+    }
+    saveCases();
+    renderCaseList();
+    renderStepper();
+    selectCase(cases[0].caseId);
+    $('#compile-hint').textContent = `已导入 ${cases.length} 条用例（新增 ${added} 条）`;
+  } catch (err) {
+    $('#compile-hint').textContent = '导入失败：' + err.message;
+  }
+}
+
+async function bootstrap() {
+  state.serverStale = false;
+  try {
+    const prov = await api('/api/providers');
+    if (Array.isArray(prov?.providers) && prov.providers.length) state.providers = prov.providers;
+    else state.serverStale = true;
+  } catch {
+    state.serverStale = true;
+  }
+
+  if (!state.serverStale) {
+    await refreshStatus();
+  } else {
+    try {
+      state.health = await api('/api/health');
+    } catch {
+      // ignore
+    }
+    try {
+      state.settings = await api('/api/settings');
+    } catch {
+      // ignore
+    }
+    renderProviders();
+    renderHealth();
+    renderAiCurrent();
+    renderStepper();
+  }
+
+  $('#server-stale').hidden = !state.serverStale;
+  if (state.serverStale) {
+    document
+      .querySelectorAll('#step-1 button, #step-2 button, #step-3 button, #step-4 button')
+      .forEach((b) => {
+        b.disabled = true;
+      });
+  }
+}
+
 function bindEvents() {
-  $('#btn-new').onclick = newCase;
+  document.querySelectorAll('#stepper li button').forEach((b) => {
+    b.onclick = () => switchStep(Number(b.closest('li').dataset.step));
+  });
+  $('#btn-settings').onclick = () => switchStep(1);
+  $('#btn-save-ai').onclick = saveAiSettings;
+  $('#btn-ai-next').onclick = () => switchStep(2);
+  $('#btn-auth-login').onclick = startAuthLogin;
+  $('#btn-auth-next').onclick = () => switchStep(3);
+  $('#btn-nut-login').onclick = startNutLogin;
+  $('#btn-nut-auth-next').onclick = () => switchStep(4);
+  $('#btn-nut-import').onclick = importFromNut;
+  $('#btn-nut-next').onclick = () => switchStep(5);
+  $('#btn-goto-nut-auth').onclick = () => switchStep(3);
+  $('#btn-nut').onclick = () => switchStep(4);
+
+  $('#btn-new').onclick = () => {
+    newCase();
+    switchStep(5);
+  };
+  $('#btn-import').onclick = () => $('#import-file').click();
+  $('#import-file').onchange = (e) => {
+    const file = e.target.files?.[0];
+    if (file) importCases(file);
+    e.target.value = '';
+  };
   $('#btn-compile').onclick = compile;
   $('#btn-demo').onclick = loadDemo;
   $('#btn-save').onclick = saveCase;
   $('#btn-validate').onclick = validateSteps;
   $('#btn-run').onclick = execute;
   $('#btn-sync-runs').onclick = syncRuns;
+  $('#btn-clear-cases').onclick = clearCases;
+  $('#btn-clear-runs').onclick = clearRuns;
 
   document.querySelectorAll('.tabs button').forEach((b) => {
     b.onclick = () => switchTab(b.dataset.tab);
@@ -511,11 +1314,33 @@ function bindEvents() {
   $('#lightbox').onclick = () => $('#lightbox').classList.remove('open');
 }
 
-loadCases();
-loadRunsIndex();
-bindEvents();
-renderCaseList();
-renderRunList();
-renderHealth();
-syncRuns();
-$('#case-url').value = location.origin;
+async function init() {
+  // 一次性清理旧版历史缓存，避免刷新后仍看到旧用例和执行记录
+  for (const key of LEGACY_LS_KEYS) localStorage.removeItem(key);
+  loadCases();
+  loadRunsIndex();
+  bindEvents();
+  renderCaseList();
+  renderRunList();
+  renderProviders();
+  renderStepper();
+  $('#case-url').value = location.origin;
+
+  await bootstrap();
+
+  const deepLinkRun = new URLSearchParams(location.search).get('run');
+  let initial = 1;
+  if (deepLinkRun) {
+    initial = 5;
+  } else if (state.serverStale) {
+    initial = 1;
+  } else {
+    const hashStep = Number((location.hash.match(/^#step-(\d+)$/) || [])[1]);
+    initial = hashStep >= 1 && hashStep <= 5 ? hashStep : firstIncompleteStep();
+  }
+  await switchStep(initial);
+  if (deepLinkRun) openRun(deepLinkRun);
+  syncRuns();
+}
+
+init();

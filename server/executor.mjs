@@ -10,9 +10,19 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { launchBrowser } from './browser.mjs';
+import { existingAuthStatePath, isLoginPage } from './auth.mjs';
 import { resolveTarget, resolveTargetSoft, LocateError } from './locate.mjs';
 
 const pad = (n) => String(n).padStart(2, '0');
+
+// 第三方埋点 / 监控类域名：它们挂了跟被测功能无关
+const NOISE_URL_RE =
+  /(tracking|analytics|sentry|beacon|log\.aliyuncs\.com|google-analytics|googletagmanager|umeng|doubleclick)/i;
+
+/** 埋点/统计请求和导航取消（ERR_ABORTED）不算环境故障，不进入网络异常证据 */
+export function isNoiseNetworkError({ url = '', error = '' } = {}) {
+  return error === 'net::ERR_ABORTED' || NOISE_URL_RE.test(url);
+}
 
 function absoluteUrl(url, baseUrl) {
   if (/^https?:\/\//i.test(url)) return url;
@@ -70,7 +80,9 @@ async function doAssert(page, step, { provider, timeout }) {
         hit = await resolveTarget(page, step, { provider, timeout });
         actual = (await hit.locator.innerText()).trim();
       } else {
-        actual = (await page.locator('body').innerText()).trim();
+        // 微前端（如 wujie）会在 shadow DOM 里再渲染一套 <body>，
+        // 直接 locator('body').innerText() 会因 strict mode 命中多个元素而报错
+        actual = (await page.locator('body').allInnerTexts()).join('\n').trim();
       }
       result.actual = actual.slice(0, 500);
       result.ok = matchText(actual, a.expected, a.match);
@@ -159,10 +171,20 @@ export async function runCase(caseObj, opts = {}) {
 
   const ownBrowser = !opts.browser;
   const browser = opts.browser || (await launchBrowser({ headless }));
+  // 被测系统需要登录时用保存的登录态（cookie + localStorage）：
+  // 可以是 .auth/state.json 路径（npm run login），也可以是插件传来的 storageState 对象（已整理）
+  const providedState = opts.storageState !== undefined ? opts.storageState : opts.authState;
+  const authState = providedState !== undefined ? providedState : existingAuthStatePath();
+  record.authState = !authState
+    ? null
+    : typeof authState === 'string'
+      ? path.basename(authState)
+      : 'extension';
   const context = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     acceptDownloads: true,
     ignoreHTTPSErrors: true,
+    ...(authState ? { storageState: authState } : {}),
   });
   const page = await context.newPage();
 
@@ -171,10 +193,15 @@ export async function runCase(caseObj, opts = {}) {
   });
   page.on('pageerror', (err) => record.pageErrors.push(String(err.message).slice(0, 500)));
   page.on('requestfailed', (req) => {
+    const url = req.url();
+    const error = req.failure()?.errorText || 'failed';
+    // 埋点/统计类请求、以及页面跳转时被浏览器取消的请求（ERR_ABORTED）不是环境故障，
+    // 记进来会污染失败归因和页面证据。
+    if (isNoiseNetworkError({ url, error })) return;
     record.networkErrors.push({
-      url: req.url(),
+      url,
       method: req.method(),
-      error: req.failure()?.errorText || 'failed',
+      error,
     });
   });
   page.on('response', (res) => {
@@ -237,6 +264,8 @@ export async function runCase(caseObj, opts = {}) {
           case 'goto': {
             const url = absoluteUrl(step.url, baseUrl);
             await page.goto(url, { waitUntil: 'domcontentloaded', timeout: step.timeout });
+            // SPA 首屏和登录鉴权重定向都是异步的，稍等一下再走下一步，避免点到骨架屏
+            await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
             item.resolvedUrl = url;
             break;
           }
@@ -278,7 +307,15 @@ export async function runCase(caseObj, opts = {}) {
             if (Number.isFinite(step.ms)) {
               await page.waitForTimeout(step.ms);
             } else {
-              const hit = await resolveTarget(page, step, { provider, timeout: step.timeout });
+              // 等元素出现：先用原生定位轮询（SPA 页面加载慢，不急着判失败也不白调模型），
+              // 超时后再走一次带 AI 兜底的定位
+              const deadline = Date.now() + step.timeout;
+              let hit = await resolveTargetSoft(page, step);
+              while (!hit && Date.now() < deadline) {
+                await page.waitForTimeout(250);
+                hit = await resolveTargetSoft(page, step);
+              }
+              if (!hit) hit = await resolveTarget(page, step, { provider, timeout: step.timeout });
               item.resolution = describeResolution(hit);
               await hit.locator.waitFor({ state: 'visible', timeout: step.timeout });
             }
@@ -325,10 +362,13 @@ export async function runCase(caseObj, opts = {}) {
           }
         }
       } catch (err) {
+        // 页面停在登录页时不兜底：模型在登录页上也找不到业务元素，白花一次调用
+        const onLogin = await isLoginPage(page);
         // 原生定位失败时，如果 provider 支持 act，就交给视觉模型兜底
         const canFallback =
           err instanceof LocateError &&
           !handledByAi &&
+          !onLogin &&
           step.mode !== 'native' &&
           typeof provider?.act === 'function' &&
           AI_ACTIONS.has(step.action);
@@ -345,6 +385,12 @@ export async function runCase(caseObj, opts = {}) {
               message: `原生定位失败后 AI 兜底也失败：${String(aiErr.message || aiErr).slice(0, 700)}`,
             };
           }
+        } else if (onLogin) {
+          item.status = 'failed';
+          item.error = {
+            name: 'LoginRequiredError',
+            message: `页面停在登录页（${page.url()}），登录态缺失或已过期。先在项目目录执行 npm run login 登录一次，再重跑用例。`,
+          };
         } else {
           item.status = 'failed';
           item.error = {
@@ -358,6 +404,7 @@ export async function runCase(caseObj, opts = {}) {
         }
       }
 
+      if (item.status === 'failed') item.pageUrl = page.url();
       item.durationMs = Date.now() - t0;
       item.screenshot = step.screenshot === false ? null : await shot(`step-${pad(step.index + 1)}`);
       emit(item);

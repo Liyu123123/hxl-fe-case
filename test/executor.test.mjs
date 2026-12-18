@@ -174,6 +174,37 @@ test('dsl: mode 只接受 native / ai', () => {
   assert.ok(bad.errors.join(';').includes('mode'));
 });
 
+test('executor: 页面级文本断言能穿透微前端 shadow DOM 里的嵌套 body', async (t) => {
+  const server = await startFixtureServer();
+  t.after(() => server.close());
+
+  const checked = validateCase({
+    name: '页面级统计文本断言',
+    baseUrl: server.baseUrl,
+    steps: [
+      { action: 'goto', url: '/fixture/nested-body.html' },
+      {
+        action: 'assert',
+        note: '统计',
+        assert: { type: 'text', expected: '共\\d+条', match: 'regex' },
+      },
+    ],
+  });
+  assert.equal(checked.ok, true, checked.errors.join(';'));
+
+  const record = await runCase(checked.value, {
+    runId: 'nested-body',
+    runDir: newRunDir('nested-body'),
+    provider: createMockProvider(),
+    baseUrl: server.baseUrl,
+  });
+
+  const failed = record.steps.filter((s) => s.status === 'failed');
+  assert.equal(failed.length, 0, JSON.stringify(failed, null, 2));
+  assert.equal(record.steps[1].assertion.ok, true);
+  assert.match(record.steps[1].assertion.actual, /共17081条/);
+});
+
 test('executor: stopOnFailure=false 时后续步骤继续执行', async (t) => {
   const server = await startFixtureServer();
   t.after(() => server.close());

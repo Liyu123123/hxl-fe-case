@@ -4,6 +4,7 @@
  * 归因先用规则，把"是谁的问题"说清楚；以后可以换成 LLM，
  * 输入就是这份 record（截图 + 错误 + 网络 + 控制台），输出同一结构。
  */
+import { isLoginUrl } from './auth.mjs';
 
 const VERDICTS = {
   locator: {
@@ -17,6 +18,14 @@ const VERDICTS = {
   model: {
     label: 'AI 模型不可用',
     hint: '模型调用被拒：查 API Key、账户余额/配额和模型名。与被测页面无关，修好后重跑即可。',
+  },
+  assertion: {
+    label: '断言未通过',
+    hint: '看该步骤截图确认当时页面：如果前一步是 AI 兜底的点击/输入，很可能没点中目标（AI 兜底不做二次校验），建议给关键元素补稳定定位，或修正用例步骤顺序。',
+  },
+  auth: {
+    label: '登录态缺失或已过期',
+    hint: '被测系统把页面重定向到了登录页。先在 hxl-fe-case 目录执行 npm run login 登录一次（登录态存到 .auth/state.json），再重跑用例。',
   },
   product_bug: {
     label: '疑似产品缺陷',
@@ -69,7 +78,17 @@ export function attributeFailure(record) {
     );
   }
 
-  // 1. 定位失败：最明确
+  // 1. 登录态：失败时页面停在登录页，后面所有"定位不到"其实都是没登录
+  const failedUrl = failed.pageUrl || '';
+  if (failed.error?.name === 'LoginRequiredError' || isLoginUrl(failedUrl)) {
+    return verdictOf(
+      'auth',
+      `第 ${failed.index + 1} 步失败时页面停在登录页（${failedUrl}），登录态缺失或已过期`,
+      'high',
+    );
+  }
+
+  // 2. 定位失败：最明确
   if (failed.error?.name === 'LocateError' || /定位不到目标/.test(msg)) {
     return verdictOf(
       'locator',
@@ -95,7 +114,17 @@ export function attributeFailure(record) {
     );
   }
 
-  // 3. 断言失败且页面无异常 -> 大概率功能有问题
+  // 3. AI 自然语言断言不通过（midscene aiAssert 抛 Assertion failed）
+  if (/Assertion\s*failed|aiAssert/i.test(msg)) {
+    const reason = (/Reason:\s*([\s\S]+)/.exec(msg)?.[1] || '').trim().slice(0, 200);
+    return verdictOf(
+      'assertion',
+      `第 ${failed.index + 1} 步 AI 断言未通过${reason ? `：${reason}` : ''}`,
+      'medium',
+    );
+  }
+
+  // 4. 原生断言不通过且页面无异常 -> 大概率功能有问题
   if (failed.error?.name === 'AssertionError') {
     if (record.consoleErrors.length || record.pageErrors.length) {
       return verdictOf(
@@ -111,7 +140,7 @@ export function attributeFailure(record) {
     );
   }
 
-  // 4. 页面直接打不开
+  // 5. 页面直接打不开
   if (/net::ERR|Timeout|超过|timed out/i.test(failed.error?.message || '')) {
     return verdictOf('environment', `执行超时或页面无法访问：${failed.error.message}`);
   }

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI 测试平台助手</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="head">
+      <div class="brand">
+        <span class="logo">AI</span>
+        <div>
+          <div class="title">AI 测试平台助手</div>
+          <div class="sub" id="refresh-time">正在检查…</div>
+        </div>
+      </div>
+      <button id="btn-refresh" class="ghost" title="立即刷新授权状态">刷新</button>
+    </header>
+
+    <main>
+      <section class="card">
+        <div class="card-head">
+          <span class="label">API Key</span>
+          <span class="pill" id="apikey-state">检查中</span>
+        </div>
+        <div class="row">
+          <input id="api-key" type="password" placeholder="必填，例如 sk-..." autocomplete="off" />
+          <button id="btn-save-key" class="primary">保存</button>
+        </div>
+        <details class="adv">
+          <summary>模型配置（可选）</summary>
+          <label>
+            Base URL
+            <input id="api-base" placeholder="https://api.deepseek.com" />
+          </label>
+          <label>
+            模型名称
+            <input id="api-model" placeholder="deepseek-chat" />
+          </label>
+          <button id="btn-save-model" class="ghost">保存模型配置</button>
+        </details>
+        <div class="hint" id="apikey-hint"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <span class="label">坚果平台授权</span>
+          <span class="pill" id="nut-state">检查中</span>
+        </div>
+        <div class="status-row">
+          <span class="dot" id="nut-dot"></span>
+          <span id="nut-detail">—</span>
+        </div>
+        <div class="actions">
+          <button id="btn-open-nut" class="primary">打开坚果并登录</button>
+          <button id="btn-check-nut" class="ghost">重新检测</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <span class="label">测试环境授权</span>
+          <span class="pill" id="env-state">检查中</span>
+        </div>
+        <div class="row">
+          <input id="test-url" placeholder="https://gdp.ali-test.xlbsoft.com/" />
+          <button id="btn-save-url" class="ghost">保存</button>
+        </div>
+        <div class="status-row">
+          <span class="dot" id="env-dot"></span>
+          <span id="env-detail">—</span>
+        </div>
+        <div class="actions">
+          <button id="btn-open-env" class="primary">打开测试环境登录</button>
+          <button id="btn-check-env" class="ghost">重新检测</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <span class="label">本地执行器</span>
+          <span class="pill" id="runner-state">检查中</span>
+        </div>
+        <div class="row">
+          <input id="runner-url" placeholder="http://localhost:3999" />
+          <button id="btn-save-runner" class="ghost">保存</button>
+        </div>
+        <div class="status-row">
+          <span class="dot" id="runner-dot"></span>
+          <span id="runner-detail">—</span>
+        </div>
+        <div class="actions">
+          <button id="btn-check-runner" class="ghost">重新检测</button>
+        </div>
+        <div class="hint">执行和报告由本地 Node 平台完成：在项目目录运行 npm start，再点下方用例的「执行」</div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <span class="label">坚果用例导入</span>
+          <span class="pill" id="cases-state">—</span>
+        </div>
+        <div class="row">
+          <input id="nut-link" placeholder="https://nut.xlbsoft.com/case/repo?id=1482118" />
+          <button id="btn-import" class="primary">读取</button>
+        </div>
+        <div class="hint" id="import-hint">读取后按当前测试环境地址作为 baseUrl 转换成平台用例</div>
+        <ul class="cases" id="cases-preview"></ul>
+        <div class="hint" id="run-hint"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <span class="label">执行与报告</span>
+          <span class="pill" id="run-state">暂无</span>
+        </div>
+        <div id="run-meta" class="run-meta">点击上方用例的「执行」开始</div>
+        <div id="run-attribution" class="attribution" hidden></div>
+        <div class="hint" id="run-warnings"></div>
+        <ul class="run-steps" id="run-steps"></ul>
+        <div class="actions" id="run-actions" hidden>
+          <button id="btn-open-report" class="ghost">在本地平台查看完整报告</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">授权与执行状态自动刷新 · 关闭插件后用例仍在本地执行器继续运行</footer>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

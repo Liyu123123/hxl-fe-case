@@ -54,7 +54,18 @@ async function usable(locator) {
   try {
     const count = await locator.count();
     if (count === 0) return null;
-    return { locator: count > 1 ? locator.first() : locator, count };
+    // 同名元素有多个时优先取可见的那个：页面上常藏着一些同名的隐藏节点
+    // （例如 Ant Design 表格的隐藏测量列），取第一个 hidden 会导致点击/可见断言失败
+    if (count > 1) {
+      const max = Math.min(count, 10);
+      for (let i = 0; i < max; i++) {
+        const candidate = locator.nth(i);
+        if (await candidate.isVisible().catch(() => false)) {
+          return { locator: candidate, count };
+        }
+      }
+    }
+    return { locator: locator.first(), count };
   } catch {
     return null;
   }
@@ -102,10 +113,36 @@ async function byExplicitLocator(page, locator) {
   return null;
 }
 
-/** L1：用描述文本做精确匹配 */
-async function byExactText(page, candidates) {
+/**
+ * Ant Design 会把按钮里的两个汉字拆开渲染（"查询" 变成 "查 询"），
+ * 可访问名和 innerText 都带空格，精确匹配会落空。这里做一个容忍字间空白的正则。
+ */
+function spacedRegex(text) {
+  const chars = [...text];
+  if (!chars.some((ch) => /[一-鿿]/.test(ch))) return null;
+  return new RegExp(`^\\s*${chars.map((ch) => escapeRegExp(ch)).join('\\s*')}\\s*$`);
+}
+
+/**
+ * L1：用描述文本做精确匹配。
+ * 表单字段（input / select / value 断言）只找可填写的控件：
+ * 否则 "店铺名称" 会先命中旁边的 label 文本，fill 直接报"不是 input"，连 AI 兜底都进不去。
+ */
+async function byExactText(page, candidates, { fieldFirst = false } = {}) {
   for (const c of candidates) {
-    for (const role of ['button', 'link', 'menuitem', 'tab', 'option']) {
+    if (fieldFirst) {
+      for (const [label, factory] of [
+        [`placeholder="${c}"`, () => page.getByPlaceholder(c, { exact: true })],
+        [`label="${c}"`, () => page.getByLabel(c, { exact: true })],
+        [`role=textbox[name="${c}"]`, () => page.getByRole('textbox', { name: c, exact: true })],
+        [`role=combobox[name="${c}"]`, () => page.getByRole('combobox', { name: c, exact: true })],
+      ]) {
+        const hit = await usable(factory());
+        if (hit) return { ...hit, matchedBy: label };
+      }
+      continue;
+    }
+    for (const role of ['button', 'link', 'menuitem', 'tab', 'option', 'checkbox']) {
       const hit = await usable(page.getByRole(role, { name: c, exact: true }));
       if (hit) return { ...hit, matchedBy: `role=${role}[name="${c}" exact]` };
     }
@@ -116,6 +153,15 @@ async function byExactText(page, candidates) {
     ]) {
       const hit = await usable(factory());
       if (hit) return { ...hit, matchedBy: label };
+    }
+    const spaced = spacedRegex(c);
+    if (spaced) {
+      for (const role of ['button', 'link', 'menuitem', 'tab', 'option', 'checkbox']) {
+        const hit = await usable(page.getByRole(role, { name: spaced }));
+        if (hit) return { ...hit, matchedBy: `role=${role}[name~="${c}"]` };
+      }
+      const hit = await usable(page.getByText(spaced));
+      if (hit) return { ...hit, matchedBy: `text~="${c}"` };
     }
   }
   return null;
@@ -139,7 +185,9 @@ export async function resolveTarget(page, step, { provider, timeout = 10_000 } =
 
   // L1
   if (candidates.length) {
-    const exact = await byExactText(page, candidates);
+    const fieldFirst =
+      step.action === 'input' || step.action === 'select' || step.assert?.type === 'value';
+    const exact = await byExactText(page, candidates, { fieldFirst });
     if (exact) {
       return { ...exact, source: 'exact', learned: await learnFrom(exact.locator) };
     }

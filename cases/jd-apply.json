@@ -1,0 +1,614 @@
+{
+  "cases": [
+    {
+      "caseId": "jd_01_page_load",
+      "name": "建店申请-01 页面基础元素展示",
+      "baseUrl": "https://gdp.ali-test.xlbsoft.com",
+      "nl": "1. 打开 /\n2. 在 可搜索全局菜单 输入 建店申请\n3. 等待 1200 毫秒\n4. 点击 搜索结果中的「建店申请」\n5. 等待 「查询」按钮 出现\n6. 断言 「建店申请」页签 可见\n7. 断言 查询 按钮 可见\n8. 断言 重置 按钮 可见\n9. 断言 新增申报 按钮 可见\n10. 断言 表头 门店编码 可见\n11. 断言 页面显示 共N条 统计",
+      "steps": [
+        {
+          "action": "goto",
+          "url": "/"
+        },
+        {
+          "action": "input",
+          "target": "可搜索全局菜单",
+          "value": "建店申请"
+        },
+        {
+          "action": "wait",
+          "ms": 1200
+        },
+        {
+          "action": "click",
+          "target": "搜索结果中的「建店申请」",
+          "locator": {
+            "text": "建店申请"
+          }
+        },
+        {
+          "action": "wait",
+          "target": "「查询」按钮",
+          "timeout": 15000
+        },
+        {
+          "action": "assert",
+          "target": "「建店申请」页签",
+          "assert": {
+            "type": "visible"
+          }
+        },
+        {
+          "action": "assert",
+          "target": "「查询」按钮",
+          "assert": {
+            "type": "visible"
+          }
+        },
+        {
+          "action": "assert",
+          "target": "「重置」按钮",
+          "assert": {
+            "type": "visible"
+          }
+        },
+        {
+          "action": "assert",
+          "target": "新增申报",
+          "locator": {
+            "role": "button",
+            "name": "新增申报",
+            "exact": false
+          },
+          "assert": {
+            "type": "visible"
+          }
+        },
+        {
+          "action": "assert",
+          "target": "门店编码",
+          "assert": {
+            "type": "visible"
+          }
+        },
+        {
+          "action": "assert",
+          "assert": {
+            "type": "text",
+            "expected": "共\\s*\\d+\\s*条",
+            "match": "regex"
+          },
+          "note": "分页区总条数"
+        }
+      ]
+    },
+    {
+      "caseId": "jd_02_query",
+      "name": "建店申请-02 点击查询刷新列表",
+      "baseUrl": "https://gdp.ali-test.xlbsoft.com",
+      "nl": "1. 打开 /\n2. 在 可搜索全局菜单 输入 建店申请\n3. 等待 1200 毫秒\n4. 点击 搜索结果中的「建店申请」\n5. 等待 「查询」按钮 出现\n6. 断言 「建店申请」页签 可见\n7. 点击 查询\n8. 断言 门店编码 可见\n9. 断言 页面显示 共N条 统计",
+      "steps": [
+        {
+          "action": "goto",
+          "url": "/"
+        },
+        {
+          "action": "input",
+          "target": "可搜索全局菜单",
+          "value": "建店申请"
+        },
+        {
+          "action": "wait",
+          "ms": 1200
+        },
+        {
+          "action": "click",
+          "target": "搜索结果中的「建店申请」",
+          "locator": {
+            "text": "建店申请"
+          }
+        },
+        {
+          "action": "wait",
+          "target": "「查询」按钮",
+          "timeout": 15000
+        },
+        {
+          "action": "assert",
+          "target": "「建店申请」页签",
+          "assert": {
+            "type": "visible"
+          }
+        },
+        {
+          "action": "click",
+          "target": "「查询」按钮"
+        },
+        {
+          "action": "assert",
+          "target": "门店编码",
+          "assert": {
+            "type": "visible"
+          }
+        },
+        {
+          "action": "assert",
+          "assert": {
+            "type": "text",
+            "expected": "共\\s*\\d+\\s*条",
+            "match": "regex"
+          },
+          "note": "分页区总条数"
+        }
+      ]
+    },
+    {
+      "caseId": "jd_03_search_shop_name",
+      "name": "建店申请-03 按店铺名称搜索",
+      "baseUrl": "https://gdp.ali-test.xlbsoft.com",
+      "nl": "1. 打开 /\n2. 在 可搜索全局菜单 输入 建店申请\n3. 等待 1200 毫秒\n4. 点击 搜索结果中的「建店申请」\n5. 等待 「查询」按钮 出现\n6. 断言 「建店申请」页签 可见\n7. 在 店铺名称 输入 测试\n8. 点击 查询\n9. 断言 查询结果中的店铺名称包含 测试",
+      "steps": [
+        {
+          "action": "goto",
+          "url": "/"
+        },
+        {
+          "action": "input",
+          "target": "可搜索全局菜单",
+          "value": "建店申请"
+        },
+        {
+          "action": "wait",
+          "ms": 1200
+        },
+        {
+          "action": "click",
+          "target": "搜索结果中的「建店申请」",
+          "locator": {
+            "text": "建店申请"
+          }
+        },
+        {
+          "action": "wait",
+          "target": "「查询」按钮",
+          "timeout": 15000
+        },
+        {
+          "action": "assert",
+          "target": "「建店申请」页签",
+          "assert": {
+            "type": "visible"
+          }
+        },
+        {
+          "action": "input",
+          "target": "店铺名称",
+          "value": "测试"
+        },
+        {
+          "action": "click",
+          "target": "「查询」按钮"
+        },
+        {
+          "action": "assert",
+          "target": "查询结果列表中的店铺名称包含「测试」",
+          "assert": {
+            "type": "ai"
+          }
+        }
+      ]
+    },
+    {
+      "caseId": "jd_04_search_system_name",
+      "name": "建店申请-04 按系统名称搜索",
+      "baseUrl": "https://gdp.ali-test.xlbsoft.com",
+      "nl": "1. 打开 /\n2. 在 可搜索全局菜单 输入 建店申请\n3. 等待 1200 毫秒\n4. 点击 搜索结果中的「建店申请」\n5. 等待 「查询」按钮 出现\n6. 断言 「建店申请」页签 可见\n7. 在 系统名称 输入 自动化搬迁\n8. 点击 查询\n9. 断言 查询结果中的系统名称包含 自动化搬迁",
+      "steps": [
+        {
+          "action": "goto",
+          "url": "/"
+        },
+        {
+          "action": "input",
+          "target": "可搜索全局菜单",
+          "value": "建店申请"
+        },
+        {
+          "action": "wait",
+          "ms": 1200
+        },
+        {
+          "action": "click",
+          "target": "搜索结果中的「建店申请」",
+          "locator": {
+            "text": "建店申请"
+          }
+        },
+        {
+          "action": "wait",
+          "target": "「查询」按钮",
+          "timeout": 15000
+        },
+        {
+          "action": "assert",
+          "target": "「建店申请」页签",
+          "assert": {
+            "type": "visible"
+          }
+        },
+        {
+          "action": "input",
+          "target": "系统名称",
+          "value": "自动化搬迁"
+        },
+        {
+          "action": "click",
+          "target": "「查询」按钮"
+        },
+        {
+          "action": "assert",
+          "target": "查询结果列表中的系统名称包含「自动化搬迁」",
+          "assert": {
+            "type": "ai"
+          }
+        }
+      ]
+    },
+    {
+      "caseId": "jd_05_search_address",
+      "name": "建店申请-05 按店铺地址搜索",
+      "baseUrl": "https://gdp.ali-test.xlbsoft.com",
+      "nl": "1. 打开 /\n2. 在 可搜索全局菜单 输入 建店申请\n3. 等待 1200 毫秒\n4. 点击 搜索结果中的「建店申请」\n5. 等待 「查询」按钮 出现\n6. 断言 「建店申请」页签 可见\n7. 在 店铺地址 输入 江苏省\n8. 点击 查询\n9. 断言 查询结果中的店铺地址包含 江苏",
+      "steps": [
+        {
+          "action": "goto",
+          "url": "/"
+        },
+        {
+          "action": "input",
+          "target": "可搜索全局菜单",
+          "value": "建店申请"
+        },
+        {
+          "action": "wait",
+          "ms": 1200
+        },
+        {
+          "action": "click",
+          "target": "搜索结果中的「建店申请」",
+          "locator": {
+            "text": "建店申请"
+          }
+        },
+        {
+          "action": "wait",
+          "target": "「查询」按钮",
+          "timeout": 15000
+        },
+        {
+          "action": "assert",
+          "target": "「建店申请」页签",
+          "assert": {
+            "type": "visible"
+          }
+        },
+        {
+          "action": "input",
+          "target": "店铺地址",
+          "value": "江苏省"
+        },
+        {
+          "action": "click",
+          "target": "「查询」按钮"
+        },
+        {
+          "action": "assert",
+          "target": "查询结果列表中的店铺地址包含「江苏」",
+          "assert": {
+            "type": "ai"
+          }
+        }
+      ]
+    },
+    {
+      "caseId": "jd_06_reset",
+      "name": "建店申请-06 输入条件后点击重置",
+      "baseUrl": "https://gdp.ali-test.xlbsoft.com",
+      "nl": "1. 打开 /\n2. 在 可搜索全局菜单 输入 建店申请\n3. 等待 1200 毫秒\n4. 点击 搜索结果中的「建店申请」\n5. 等待 「查询」按钮 出现\n6. 断言 「建店申请」页签 可见\n7. 在 店铺名称 输入 测试系统\n8. 点击 重置\n9. 断言 店铺名称输入框已被清空",
+      "steps": [
+        {
+          "action": "goto",
+          "url": "/"
+        },
+        {
+          "action": "input",
+          "target": "可搜索全局菜单",
+          "value": "建店申请"
+        },
+        {
+          "action": "wait",
+          "ms": 1200
+        },
+        {
+          "action": "click",
+          "target": "搜索结果中的「建店申请」",
+          "locator": {
+            "text": "建店申请"
+          }
+        },
+        {
+          "action": "wait",
+          "target": "「查询」按钮",
+          "timeout": 15000
+        },
+        {
+          "action": "assert",
+          "target": "「建店申请」页签",
+          "assert": {
+            "type": "visible"
+          }
+        },
+        {
+          "action": "input",
+          "target": "店铺名称",
+          "value": "测试系统"
+        },
+        {
+          "action": "click",
+          "target": "「重置」按钮"
+        },
+        {
+          "action": "assert",
+          "target": "店铺名称输入框已经被清空",
+          "assert": {
+            "type": "ai"
+          }
+        }
+      ]
+    },
+    {
+      "caseId": "jd_07_switch_tab",
+      "name": "建店申请-07 切换页签再切回建店申请",
+      "baseUrl": "https://gdp.ali-test.xlbsoft.com",
+      "nl": "1. 打开 /\n2. 在 可搜索全局菜单 输入 建店申请\n3. 等待 1200 毫秒\n4. 点击 搜索结果中的「建店申请」\n5. 等待 「查询」按钮 出现\n6. 断言 「建店申请」页签 可见\n7. 点击 「拓展人员台账」页签\n8. 点击 「建店申请」页签\n9. 断言 查询 按钮 可见",
+      "steps": [
+        {
+          "action": "goto",
+          "url": "/"
+        },
+        {
+          "action": "input",
+          "target": "可搜索全局菜单",
+          "value": "建店申请"
+        },
+        {
+          "action": "wait",
+          "ms": 1200
+        },
+        {
+          "action": "click",
+          "target": "搜索结果中的「建店申请」",
+          "locator": {
+            "text": "建店申请"
+          }
+        },
+        {
+          "action": "wait",
+          "target": "「查询」按钮",
+          "timeout": 15000
+        },
+        {
+          "action": "assert",
+          "target": "「建店申请」页签",
+          "assert": {
+            "type": "visible"
+          }
+        },
+        {
+          "action": "click",
+          "target": "「拓展人员台账」页签"
+        },
+        {
+          "action": "click",
+          "target": "「建店申请」页签"
+        },
+        {
+          "action": "assert",
+          "target": "「查询」按钮",
+          "assert": {
+            "type": "visible"
+          }
+        }
+      ]
+    },
+    {
+      "caseId": "jd_08_new_declare",
+      "name": "建店申请-08 点击新增申报并关闭弹层",
+      "baseUrl": "https://gdp.ali-test.xlbsoft.com",
+      "nl": "1. 打开 /\n2. 在 可搜索全局菜单 输入 建店申请\n3. 等待 1200 毫秒\n4. 点击 搜索结果中的「建店申请」\n5. 等待 「查询」按钮 出现\n6. 断言 「建店申请」页签 可见\n7. 点击 新增申报\n8. 断言 出现新增申报相关的下拉菜单或弹窗\n9. 按 ESC\n10. 断言 下拉菜单或弹窗已收起",
+      "steps": [
+        {
+          "action": "goto",
+          "url": "/"
+        },
+        {
+          "action": "input",
+          "target": "可搜索全局菜单",
+          "value": "建店申请"
+        },
+        {
+          "action": "wait",
+          "ms": 1200
+        },
+        {
+          "action": "click",
+          "target": "搜索结果中的「建店申请」",
+          "locator": {
+            "text": "建店申请"
+          }
+        },
+        {
+          "action": "wait",
+          "target": "「查询」按钮",
+          "timeout": 15000
+        },
+        {
+          "action": "assert",
+          "target": "「建店申请」页签",
+          "assert": {
+            "type": "visible"
+          }
+        },
+        {
+          "action": "click",
+          "target": "新增申报",
+          "locator": {
+            "role": "button",
+            "name": "新增申报",
+            "exact": false
+          }
+        },
+        {
+          "action": "assert",
+          "target": "点击新增申报后出现了新增申报相关的下拉菜单、弹窗或表单",
+          "assert": {
+            "type": "ai"
+          }
+        },
+        {
+          "action": "press",
+          "key": "Escape"
+        },
+        {
+          "action": "assert",
+          "target": "下拉菜单或弹窗已经收起，页面回到建店申请列表",
+          "assert": {
+            "type": "ai"
+          }
+        }
+      ]
+    },
+    {
+      "caseId": "jd_09_pending_mine",
+      "name": "建店申请-09 勾选待我审批后查询",
+      "baseUrl": "https://gdp.ali-test.xlbsoft.com",
+      "nl": "1. 打开 /\n2. 在 可搜索全局菜单 输入 建店申请\n3. 等待 1200 毫秒\n4. 点击 搜索结果中的「建店申请」\n5. 等待 「查询」按钮 出现\n6. 断言 「建店申请」页签 可见\n7. 勾选 「待我审批」复选框\n8. 点击 查询\n9. 断言 页面正常展示查询结果或空数据提示",
+      "steps": [
+        {
+          "action": "goto",
+          "url": "/"
+        },
+        {
+          "action": "input",
+          "target": "可搜索全局菜单",
+          "value": "建店申请"
+        },
+        {
+          "action": "wait",
+          "ms": 1200
+        },
+        {
+          "action": "click",
+          "target": "搜索结果中的「建店申请」",
+          "locator": {
+            "text": "建店申请"
+          }
+        },
+        {
+          "action": "wait",
+          "target": "「查询」按钮",
+          "timeout": 15000
+        },
+        {
+          "action": "assert",
+          "target": "「建店申请」页签",
+          "assert": {
+            "type": "visible"
+          }
+        },
+        {
+          "action": "click",
+          "target": "「待我审批」复选框"
+        },
+        {
+          "action": "click",
+          "target": "「查询」按钮"
+        },
+        {
+          "action": "assert",
+          "target": "页面正常展示了查询结果列表或空数据提示，没有报错弹窗",
+          "assert": {
+            "type": "ai"
+          }
+        }
+      ]
+    },
+    {
+      "caseId": "jd_10_pagination_info",
+      "name": "建店申请-10 分页与统计信息展示",
+      "baseUrl": "https://gdp.ali-test.xlbsoft.com",
+      "nl": "1. 打开 /\n2. 在 可搜索全局菜单 输入 建店申请\n3. 等待 1200 毫秒\n4. 点击 搜索结果中的「建店申请」\n5. 等待 「查询」按钮 出现\n6. 断言 「建店申请」页签 可见\n7. 断言 页面显示 共N条 统计\n8. 断言 页面显示 已选择 文案\n9. 断言 页面显示 200条/页 文案",
+      "steps": [
+        {
+          "action": "goto",
+          "url": "/"
+        },
+        {
+          "action": "input",
+          "target": "可搜索全局菜单",
+          "value": "建店申请"
+        },
+        {
+          "action": "wait",
+          "ms": 1200
+        },
+        {
+          "action": "click",
+          "target": "搜索结果中的「建店申请」",
+          "locator": {
+            "text": "建店申请"
+          }
+        },
+        {
+          "action": "wait",
+          "target": "「查询」按钮",
+          "timeout": 15000
+        },
+        {
+          "action": "assert",
+          "target": "「建店申请」页签",
+          "assert": {
+            "type": "visible"
+          }
+        },
+        {
+          "action": "assert",
+          "assert": {
+            "type": "text",
+            "expected": "共\\s*\\d+\\s*条",
+            "match": "regex"
+          },
+          "note": "分页区总条数"
+        },
+        {
+          "action": "assert",
+          "assert": {
+            "type": "text",
+            "expected": "已选择",
+            "match": "contains"
+          },
+          "note": "左下角已选择提示"
+        },
+        {
+          "action": "assert",
+          "assert": {
+            "type": "text",
+            "expected": "条/页",
+            "match": "contains"
+          },
+          "note": "分页每页条数"
+        }
+      ]
+    }
+  ]
+}

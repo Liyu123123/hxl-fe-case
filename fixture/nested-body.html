@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>微前端嵌套 body</title>
+  </head>
+  <body>
+    <div>宿主页面</div>
+    <x-micro-app></x-micro-app>
+    <script>
+      // 模拟 wujie 等微前端：在 shadow DOM 中再放一个 <body>
+      const host = document.querySelector('x-micro-app');
+      const shadow = host.attachShadow({ mode: 'open' });
+      const nested = document.createElement('body');
+      const footer = document.createElement('div');
+      footer.textContent = '已选择 0 条 共17081条';
+      nested.appendChild(footer);
+      shadow.appendChild(nested);
+    </script>
+  </body>
+</html>

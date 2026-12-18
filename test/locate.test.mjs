@@ -14,6 +14,42 @@ test('locate: 候选文本按可信度提取', () => {
   assert.deepEqual(candidatesFor(''), []);
 });
 
+test('locate: 同名元素有隐藏节点在前时，优先取可见的那个', async (t) => {
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent(`
+    <div style="display:none">门店编码</div>
+    <div style="visibility:hidden">门店编码</div>
+    <div id="hdr">门店编码</div>
+  `);
+  const provider = createMockProvider();
+  const hit = await resolveTarget(
+    page,
+    { action: 'assert', target: '门店编码', assert: { type: 'visible' } },
+    { provider },
+  );
+  assert.equal(hit.source, 'exact');
+  const visible = await hit.locator.isVisible();
+  assert.equal(visible, true);
+  assert.equal(await hit.locator.evaluate((el) => el.id), 'hdr');
+});
+
+test('locate: Ant Design 两字中文按钮（中间带空格）也能精确命中', async (t) => {
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent('<button><span>查 询</span></button>');
+  const provider = createMockProvider();
+  const hit = await resolveTarget(
+    page,
+    { action: 'click', target: '「查询」按钮' },
+    { provider },
+  );
+  assert.equal(hit.source, 'exact');
+  assert.match(await hit.locator.innerText(), /查\s*询/);
+});
+
 test('locate: 定位链 L0 -> L1 -> L2，失败抛 LocateError', async (t) => {
   const server = await startFixtureServer();
   const browser = await launchBrowser();

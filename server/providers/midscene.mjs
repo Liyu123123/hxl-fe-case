@@ -30,7 +30,9 @@ const ENTRYPOINTS = [
   '@midscene/web',
 ];
 
-let cached = null;
+// 每个 page 一个 Agent：之前用了全局单例，第一次运行结束 context 关闭后，
+// 后续运行还会复用指向已关闭页面的 Agent，AI 调用直接报 "Target page ... has been closed"
+const agents = new WeakMap();
 
 /** 按 ENTRYPOINTS 顺序试导入，返回第一个能加载的模块和它的入口名 */
 async function importFirstAvailable() {
@@ -68,7 +70,8 @@ export async function detectMidscene() {
 }
 
 async function loadAgent(page, options = {}) {
-  if (cached) return cached;
+  const existing = agents.get(page);
+  if (existing) return existing;
 
   const { mod, lastErr } = await importFirstAvailable();
 
@@ -88,8 +91,9 @@ async function loadAgent(page, options = {}) {
     throw new Error('@midscene/web 未导出 PlaywrightAgent，请核对版本');
   }
 
-  cached = new Agent(page, options.midsceneOptions || {});
-  return cached;
+  const agent = new Agent(page, options.midsceneOptions || {});
+  agents.set(page, agent);
+  return agent;
 }
 
 const AGENT_METHODS = [
@@ -101,6 +105,65 @@ const AGENT_METHODS = [
   'aiLocate',
   'aiAction',
 ];
+
+const DEFAULT_AI_ASSERT_TIMEOUT = 30_000;
+const AI_ASSERT_CHECK_INTERVAL = 3000;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function assertStatement(target) {
+  // target 本身已经是句子的（含"显示/可见/存在/为/包含"），直接交给模型判断；
+  // 只是名词的，补一个"可见"再问
+  const text = String(target || '').trim();
+  const isStatement = /(显示|可见|存在|不可见|包含|是|为|有)/.test(text);
+  return isStatement ? text : `${text} 可见`;
+}
+
+/**
+ * AI 断言轮询等待：Midscene 的 aiAssert 只截一次图就下结论，页面还在加载时
+ * 会立刻误判失败；aiWaitFor 会在 timeoutMs 内每隔 checkIntervalMs 重新检查一次。
+ */
+export async function waitForAiAssert(agent, statement, { timeout, interval } = {}) {
+  const timeoutMs =
+    Number.isFinite(timeout) && timeout > 0 ? timeout : DEFAULT_AI_ASSERT_TIMEOUT;
+  const intervalMs =
+    Number.isFinite(interval) && interval > 0 ? interval : AI_ASSERT_CHECK_INTERVAL;
+  if (typeof agent.aiWaitFor === 'function') {
+    try {
+      await agent.aiWaitFor(statement, {
+        timeoutMs,
+        checkIntervalMs: Math.min(intervalMs, timeoutMs),
+      });
+      return;
+    } catch (err) {
+      const detail = String(err?.message || err || '').trim();
+      // 超时类错误统一成 "Assertion failed"，报告归因才能识别成 AI 断言未通过
+      if (/waitFor timeout/i.test(detail)) {
+        const reason = detail.replace(/^waitFor timeout:\s*/i, '').trim() || detail;
+        throw new Error(
+          `Assertion failed（AI 断言等待 ${Math.round(timeoutMs / 1000)} 秒仍未通过）\nReason: ${reason}`,
+        );
+      }
+      throw err;
+    }
+  }
+
+  // 兼容没有 aiWaitFor 的旧版 Midscene：手动轮询 aiAssert
+  const deadline = Date.now() + timeoutMs;
+  let lastErr;
+  for (;;) {
+    try {
+      await agent.aiAssert(statement);
+      return;
+    } catch (err) {
+      lastErr = err;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      await sleep(Math.min(intervalMs, remaining));
+    }
+  }
+  throw lastErr || new Error(`Assertion failed：AI 断言等待 ${Math.round(timeoutMs / 1000)} 秒仍未通过`);
+}
 
 export function createMidsceneProvider(options = {}) {
   return {
@@ -129,14 +192,12 @@ export function createMidsceneProvider(options = {}) {
         case 'input':
           // 旧版本签名是 aiInput(value, target)，新版本若反过来会在 probe 里暴露
           return agent.aiInput(String(step.value ?? ''), step.target, timeoutOpt);
-        case 'assert': {
-          // target 本身已经是句子的（含"显示/可见/存在/为/包含"），直接交给模型判断；
-          // 只是名词的，补一个"可见"再问
-          const isStatement = /(显示|可见|存在|不可见|包含|是|为|有)/.test(step.target || '');
-          return agent.aiAssert(isStatement ? step.target : `${step.target} 可见`, timeoutOpt);
-        }
+        case 'assert':
+          return waitForAiAssert(agent, assertStatement(step.target), { timeout });
         case 'wait':
-          return agent.aiWaitFor(step.target, timeoutOpt);
+          return agent.aiWaitFor(step.target, {
+            timeoutMs: Number.isFinite(timeout) && timeout > 0 ? timeout : 15_000,
+          });
         default:
           throw new Error(`act 不支持 action=${step.action}`);
       }

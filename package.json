@@ -12,6 +12,8 @@
     "ui-smoke": "node --env-file-if-exists=.env scripts/ui-smoke.mjs",
     "probe": "node --env-file-if-exists=.env scripts/probe-midscene.mjs",
     "verify:midscene": "node --env-file-if-exists=.env scripts/verify-midscene.mjs",
+    "login": "node --env-file-if-exists=.env scripts/login.mjs",
+    "nut-login": "node --env-file-if-exists=.env scripts/nut-login.mjs",
     "browser:install": "playwright install chromium"
   },
   "dependencies": {

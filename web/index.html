@@ -10,75 +10,269 @@
   <body>
     <div class="app">
       <aside class="sidebar">
-        <div class="brand">AI 测试平台 <span class="tag">MVP</span></div>
+        <div class="brand">
+          AI 测试平台 <span class="tag">MVP</span>
+          <button id="btn-settings" title="配置 AI Key 与模型">设置</button>
+        </div>
         <div class="health" id="health">检查环境中…</div>
 
         <div class="section-title">
           <span>用例</span>
-          <button id="btn-new">+ 新建</button>
+          <span class="tools">
+            <button id="btn-nut">坚果导入</button>
+            <button id="btn-import">导入</button>
+            <button id="btn-new">+ 新建</button>
+            <button id="btn-clear-cases" title="清空全部用例">清空</button>
+          </span>
         </div>
+        <input id="import-file" type="file" accept=".json,application/json" hidden />
         <ul class="side-list" id="case-list"></ul>
 
         <div class="section-title">
           <span>执行记录</span>
-          <button id="btn-sync-runs">同步</button>
+          <span class="tools">
+            <button id="btn-clear-runs" title="清空全部执行记录">清空</button>
+            <button id="btn-sync-runs">同步</button>
+          </span>
         </div>
         <ul class="side-list" id="run-list"></ul>
       </aside>
 
       <main>
-        <div class="tabs">
-          <button data-tab="design" class="active">用例设计</button>
-          <button data-tab="run">执行</button>
-          <button data-tab="report">报告</button>
+        <div class="stepper-wrap">
+          <ol class="stepper" id="stepper">
+            <li data-step="1">
+              <button type="button"><span class="step-num">1</span><span class="step-name">配置 AI Key</span></button>
+            </li>
+            <li data-step="2">
+              <button type="button"><span class="step-num">2</span><span class="step-name">测试环境授权</span></button>
+            </li>
+            <li data-step="3">
+              <button type="button"><span class="step-num">3</span><span class="step-name">坚果平台授权</span></button>
+            </li>
+            <li data-step="4">
+              <button type="button"><span class="step-num">4</span><span class="step-name">导入坚果用例</span></button>
+            </li>
+            <li data-step="5">
+              <button type="button"><span class="step-num">5</span><span class="step-name">执行与报告</span></button>
+            </li>
+          </ol>
         </div>
 
-        <!-- 用例设计 -->
-        <section class="tab-body" id="tab-design">
-          <div class="row">
-            <input id="case-name" class="grow-2" placeholder="用例名称，例如：网规复勘导出复核表" />
-            <input id="case-url" placeholder="baseUrl，例如 http://localhost:3999" />
+        <div class="step-content">
+          <div class="banner warn" id="server-stale" hidden>
+            当前本地服务还没有新的步骤条接口，请先在终端停止并重新执行 <code>npm start</code>，然后刷新本页面。
           </div>
 
-          <div class="grid2">
-            <div class="card">
-              <label>自然语言用例 <span class="hint" style="margin:0">一行一步</span></label>
-              <textarea id="nl" rows="14" placeholder="1. 打开 /fixture/
+          <!-- 第一步：配置 AI Key -->
+          <section class="step-panel" id="step-1" hidden>
+            <div class="card step-card">
+              <div class="step-title-row">
+                <div>
+                  <h2>配置 AI Key</h2>
+                  <p class="hint" style="margin-top:4px">
+                    选择模型供应商（与 Midscene 支持的模型一致），填入 API Key 即可用于视觉定位；勾选后同一个 Key 也会用于 AI 编译用例。
+                  </p>
+                </div>
+                <span class="chip" id="step1-badge"></span>
+              </div>
+
+              <div class="provider-grid" id="provider-grid"></div>
+
+              <div class="form-grid" style="margin-top:14px">
+                <label>
+                  模型名称（MIDSCENE_MODEL_NAME）
+                  <input id="ai-model-name" placeholder="例如 qwen3.7-plus" autocomplete="off" />
+                </label>
+                <label>
+                  模型 family（MIDSCENE_MODEL_FAMILY）
+                  <input id="ai-model-family" placeholder="例如 qwen3" autocomplete="off" />
+                </label>
+                <label class="span-2">
+                  Base URL（MIDSCENE_MODEL_BASE_URL）
+                  <input id="ai-base-url" placeholder="例如 https://dashscope.aliyuncs.com/compatible-mode/v1" autocomplete="off" />
+                </label>
+                <label class="span-2">
+                  API Key
+                  <input id="ai-key" type="password" placeholder="请输入 API Key" autocomplete="off" />
+                </label>
+              </div>
+
+              <label class="check-line">
+                <input id="ai-use-for-llm" type="checkbox" checked />
+                同时用于用例编译（LLM 编译，使用同一个 Base URL 与模型）
+              </label>
+              <div class="hint" id="ai-provider-hint"></div>
+              <div class="current-config" id="ai-current"></div>
+
+              <div class="actions">
+                <button id="btn-save-ai" class="primary">保存配置</button>
+                <button id="btn-ai-next">下一步：测试环境授权 →</button>
+                <span class="hint" id="ai-hint" style="margin:0"></span>
+              </div>
+            </div>
+          </section>
+
+          <!-- 第二步：测试环境授权 -->
+          <section class="step-panel" id="step-2" hidden>
+            <div class="card step-card">
+              <div class="step-title-row">
+                <div>
+                  <h2>测试环境登录授权</h2>
+                  <p class="hint" style="margin-top:4px">
+                    授权一次被测系统的登录态（保存在本地 <code>.auth/state.json</code>），执行用例时会自动带上。
+                  </p>
+                </div>
+                <span class="chip" id="step2-badge"></span>
+              </div>
+
+              <div class="status-box" id="auth-status">读取授权状态中…</div>
+
+              <label style="margin-top:12px">
+                被测系统地址
+                <input id="auth-url" placeholder="https://gdp.ali-test.xlbsoft.com/" autocomplete="off" />
+              </label>
+
+              <div class="hint warn" id="auth-reauth-note" hidden>
+                重新授权会先清空之前的授权数据，再弹出新的登录窗口；如果中途关闭窗口或登录失败，旧授权数据不会恢复。
+              </div>
+
+              <div class="actions">
+                <button id="btn-auth-login" class="primary">开始授权</button>
+                <button id="btn-auth-next">下一步：坚果平台授权 →</button>
+                <span class="hint" id="auth-hint" style="margin:0"></span>
+              </div>
+              <pre class="job-log" id="auth-log" hidden></pre>
+            </div>
+          </section>
+
+          <!-- 第三步：坚果平台授权 -->
+          <section class="step-panel" id="step-3" hidden>
+            <div class="card step-card">
+              <div class="step-title-row">
+                <div>
+                  <h2>坚果平台授权</h2>
+                  <p class="hint" style="margin-top:4px">
+                    登录坚果平台并保存 token（保存在本地 <code>.auth/nut.json</code>），用于读取用例仓库。
+                  </p>
+                </div>
+                <span class="chip" id="step3-badge"></span>
+              </div>
+
+              <div class="status-box" id="nut-auth-status">读取授权状态中…</div>
+
+              <label style="margin-top:12px">
+                坚果平台地址（登录后自动读取 token）
+                <input id="nut-url" placeholder="https://nut.xlbsoft.com/case/repo?id=1482118" autocomplete="off" />
+              </label>
+
+              <div class="hint warn" id="nut-reauth-note" hidden>
+                重新授权会先清空之前的坚果授权数据，再弹出新的登录窗口；如果中途关闭窗口或登录失败，旧 token 不会恢复。
+              </div>
+
+              <div class="actions">
+                <button id="btn-nut-login" class="primary">开始授权</button>
+                <button id="btn-nut-auth-next">下一步：导入坚果用例 →</button>
+                <span class="hint" id="nut-auth-hint" style="margin:0"></span>
+              </div>
+              <pre class="job-log" id="nut-auth-log" hidden></pre>
+            </div>
+          </section>
+
+          <!-- 第四步：导入坚果用例链接 -->
+          <section class="step-panel" id="step-4" hidden>
+            <div class="card step-card">
+              <div class="step-title-row">
+                <div>
+                  <h2>导入坚果平台用例</h2>
+                  <p class="hint" style="margin-top:4px">
+                    粘贴坚果用例仓库链接，导入后会自动把每条用例编译成可执行步骤。
+                  </p>
+                </div>
+                <span class="chip" id="step4-badge"></span>
+              </div>
+
+              <div class="status-box" id="nut-import-auth">坚果平台授权：检查中…</div>
+
+              <div class="form-grid" style="margin-top:12px">
+                <label class="span-2">
+                  坚果用例仓库链接
+                  <input id="nut-link" placeholder="https://nut.xlbsoft.com/case/repo?id=1482118" autocomplete="off" />
+                </label>
+                <label class="span-2">
+                  被测系统地址（导入用例的 baseUrl）
+                  <input id="nut-baseurl" placeholder="https://gdp.ali-test.xlbsoft.com" autocomplete="off" />
+                </label>
+              </div>
+
+              <div class="actions">
+                <button id="btn-nut-import" class="primary">导入并编译</button>
+                <button id="btn-nut-next">下一步：执行与报告 →</button>
+                <button id="btn-goto-nut-auth" title="去第 3 步完成坚果平台授权">去授权</button>
+              </div>
+              <div class="hint" id="nut-hint">
+                需要先完成第 3 步坚果平台授权；导入后会自动编译每条用例。
+              </div>
+              <div class="status-box" id="nut-import-result" hidden></div>
+            </div>
+          </section>
+
+          <!-- 第五步：执行与报告（原工作区） -->
+          <section class="step-panel step-workspace" id="step-5" hidden>
+            <div class="tabs">
+              <button data-tab="design" class="active">用例设计</button>
+              <button data-tab="run">执行</button>
+              <button data-tab="report">报告</button>
+            </div>
+
+            <!-- 用例设计 -->
+            <section class="tab-body" id="tab-design">
+              <div class="row">
+                <input id="case-name" class="grow-2" placeholder="用例名称，例如：网规复勘导出复核表" />
+                <input id="case-url" placeholder="baseUrl，例如 http://localhost:3999" />
+              </div>
+
+              <div class="grid2">
+                <div class="card">
+                  <label>自然语言用例 <span class="hint" style="margin:0">一行一步</span></label>
+                  <textarea id="nl" rows="14" placeholder="1. 打开 /fixture/
 2. 点击 左侧菜单中的「调优地图」
 3. 断言 网规复勘 可见
 4. 下载 导出复核表"></textarea>
-              <div class="actions">
-                <button id="btn-compile" class="primary">AI 编译成步骤</button>
-                <button id="btn-demo">载入示例</button>
-                <button id="btn-save">保存用例</button>
+                  <div class="actions">
+                    <button id="btn-compile" class="primary">AI 编译成步骤</button>
+                    <button id="btn-demo">载入示例</button>
+                    <button id="btn-save">保存用例</button>
+                  </div>
+                  <div class="hint" id="compile-hint"></div>
+                </div>
+
+                <div class="card">
+                  <label>步骤 DSL <span class="hint" style="margin:0">可编辑，执行前以后端校验为准</span></label>
+                  <textarea id="steps" class="mono" rows="14" spellcheck="false"></textarea>
+                  <div class="actions">
+                    <button id="btn-run" class="primary">执行用例</button>
+                    <button id="btn-validate">校验</button>
+                    <span class="hint" id="run-hint"></span>
+                  </div>
+                </div>
               </div>
-              <div class="hint" id="compile-hint"></div>
-            </div>
+            </section>
 
-            <div class="card">
-              <label>步骤 DSL <span class="hint" style="margin:0">可编辑，执行前以后端校验为准</span></label>
-              <textarea id="steps" class="mono" rows="14" spellcheck="false"></textarea>
-              <div class="actions">
-                <button id="btn-run" class="primary">执行用例</button>
-                <button id="btn-validate">校验</button>
-                <span class="hint" id="run-hint"></span>
+            <!-- 执行 -->
+            <section class="tab-body" id="tab-run" hidden>
+              <div class="summary" id="run-summary"></div>
+              <div class="steps" id="run-steps">
+                <div class="empty-state">还没有执行。切到「用例设计」点「执行用例」。</div>
               </div>
-            </div>
-          </div>
-        </section>
+            </section>
 
-        <!-- 执行 -->
-        <section class="tab-body" id="tab-run" hidden>
-          <div class="summary" id="run-summary"></div>
-          <div class="steps" id="run-steps">
-            <div class="empty-state">还没有执行。切到「用例设计」点「执行用例」。</div>
-          </div>
-        </section>
-
-        <!-- 报告 -->
-        <section class="tab-body" id="tab-report" hidden>
-          <div id="report"></div>
-        </section>
+            <!-- 报告 -->
+            <section class="tab-body" id="tab-report" hidden>
+              <div id="report"></div>
+            </section>
+          </section>
+        </div>
       </main>
     </div>
 

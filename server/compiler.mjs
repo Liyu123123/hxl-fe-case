@@ -8,12 +8,20 @@
  * 关键点：LLM 的输出仍然要过 dsl.validateCase 校验，不合法的步骤不进入执行。
  */
 
-const LLM_BASE_URL = process.env.LLM_BASE_URL || '';
-const LLM_API_KEY = process.env.LLM_API_KEY || '';
-const LLM_MODEL = process.env.LLM_MODEL || '';
+// 每次调用时读取环境变量：API Key 可能在服务运行期间通过设置页修改。
+// override 用于单次请求临时指定（例如 Chrome 插件传来的 API Key）。
+function llmConfig(override) {
+  const o = override && typeof override === 'object' ? override : {};
+  return {
+    baseUrl: o.baseUrl || process.env.LLM_BASE_URL || '',
+    apiKey: o.apiKey || process.env.LLM_API_KEY || '',
+    model: o.model || process.env.LLM_MODEL || '',
+  };
+}
 
-export function llmEnabled() {
-  return Boolean(LLM_BASE_URL && LLM_API_KEY && LLM_MODEL);
+export function llmEnabled(override) {
+  const { baseUrl, apiKey, model } = llmConfig(override);
+  return Boolean(baseUrl && apiKey && model);
 }
 
 const stripNoise = (line) =>
@@ -31,6 +39,26 @@ export function quoted(text) {
 
 export function unquote(text) {
   return text.replace(/[「」『』《》"“”'‘’]/g, '').trim();
+}
+
+// 文案里的占位符：N / X / * / ... / …（前后不能紧挨英文字母，避免误伤英文单词）
+const PLACEHOLDER_RE = /(?:\.{3,}|…)|(?<![A-Za-z])[NnXx*](?![A-Za-z])/;
+const PLACEHOLDER_G = new RegExp(PLACEHOLDER_RE.source, 'g');
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** 把「共N条」这类带占位符的文案转成正则：「共\d+条」；* / ... 转成 .+ */
+export function placeholderToRegex(text) {
+  let out = '';
+  let last = 0;
+  let m;
+  PLACEHOLDER_G.lastIndex = 0;
+  while ((m = PLACEHOLDER_G.exec(text))) {
+    out += escapeRegExp(text.slice(last, m.index));
+    out += /^[*]|^\.{3,}$|^…$/.test(m[0]) ? '.+' : '\\d+';
+    last = m.index + m[0].length;
+  }
+  out += escapeRegExp(text.slice(last));
+  return out;
 }
 
 /**
@@ -82,6 +110,35 @@ export function compileByRules(text) {
       continue;
     }
 
+    // 断言 页面显示 / 页面包含 xxx [文案|统计|文本|内容|提示|字样]
+    // 例：断言 页面显示 共N条 统计 -> 整页文本断言，N 转成 \d+，用正则匹配
+    m = line.match(
+      /^(?:断言|确认|检查|校验|assert)\s*(?:页面|页面上|页面中|整页)\s*(?:显示|出现|包含|有)\s*(.+)$/i,
+    );
+    if (m) {
+      let raw = unquote(m[1]);
+      let note;
+      const tail = raw.match(/^(.*?)\s+(文案|统计|文本|内容|提示|字样)$/);
+      if (tail) {
+        raw = tail[1].trim();
+        note = tail[2];
+      }
+      if (raw) {
+        const isRegex = PLACEHOLDER_RE.test(raw);
+        steps.push({
+          action: 'assert',
+          ...(note ? { note } : {}),
+          // 不写 target：text 断言默认取整个页面 body 的文本
+          assert: {
+            type: 'text',
+            expected: isRegex ? placeholderToRegex(raw) : raw,
+            match: isRegex ? 'regex' : 'contains',
+          },
+        });
+        continue;
+      }
+    }
+
     // 断言 ... 文本 / 内容 为 / 包含 xxx
     m = line.match(/^(?:断言|确认|检查|校验|assert)\s*(.+?)\s*(?:的)?\s*(?:文本|内容|文案)?\s*(?:为|是|等于|包含)\s*(.+)$/i);
     if (m) {
@@ -115,11 +172,25 @@ export function compileByRules(text) {
       continue;
     }
 
+    // 其余「断言 <自然语言判断>」：交给视觉模型做自然语言断言（assert.type = ai）
+    m = line.match(/^(?:断言|确认|检查|校验|assert)\s*(.+)$/i);
+    if (m) {
+      steps.push({ action: 'assert', target: m[1].trim(), assert: { type: 'ai' } });
+      continue;
+    }
+
     // 下载 / 导出 [目标]
     m = line.match(/^(?:下载|导出|download)\s*(.*)$/i);
     if (m) {
       const target = unquote(m[1] || '');
       steps.push(target ? { action: 'download', target } : { action: 'download' });
+      continue;
+    }
+
+    // 等待 <目标> 出现 / 可见（轮询到元素出现为止）
+    m = line.match(/^(?:等待|等|wait)\s*(.+?)\s*(?:出现|可见|加载完成)$/i);
+    if (m && !/^\d+$/.test(m[1].trim())) {
+      steps.push({ action: 'wait', target: m[1].trim() });
       continue;
     }
 
@@ -134,9 +205,25 @@ export function compileByRules(text) {
     }
 
     // 光标 / 按键
-    m = line.match(/^(?:按键|按|press)\s*(.+)$/i);
+    // 注意：单字「按」只接已知键名（按 Enter / 按回车），否则「按第4节……找那行」这类
+    // 自然语言句子会被误判成 press，执行时报 Unknown key。
+    m = line.match(/^(?:按键|press)\s*(.+)$/i);
     if (m) {
       steps.push({ action: 'press', key: unquote(m[1]) });
+      continue;
+    }
+    m = line.match(
+      /^按\s*(?:(Enter|Return|Esc|Escape|Tab|Space|Backspace|Delete|Insert|Home|End|PageUp|PageDown|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Control|Ctrl|Alt|Shift|Meta|F\d{1,2}|回车|空格|退格|删除|上|下|左|右)(?:\s*键)?|[A-Za-z0-9])$/i,
+    );
+    if (m) {
+      steps.push({ action: 'press', key: unquote(m[1] || line.replace(/^按\s*/, '')) });
+      continue;
+    }
+
+    // 勾选 / 取消勾选（复选框本质是点击）
+    m = line.match(/^(?:勾选|勾上|选中|取消勾选|取消选择)\s*(.+)$/);
+    if (m) {
+      steps.push({ action: 'click', target: m[1].trim() });
       continue;
     }
 
@@ -172,20 +259,21 @@ const SYSTEM_PROMPT = `你是自动化测试用例编译器。把用户的中文
 {"action":"download","target":"导出"}]}
 
 action 只能是：goto / click / input / press / wait / assert / download / hover / select。
-assert.type 只能是：visible / hidden / text / url / value / count / download。
+assert.type 只能是：visible / hidden / text / url / value / count / download / ai（ai 表示自然语言断言，target 直接写要判断的句子）。
 target 用页面上能看到的自然语言描述，原样保留用户措辞，不要自己编元素。
 不要输出解释、不要 Markdown 代码块。`;
 
-async function compileByLlm(text, { baseUrl } = {}) {
-  const endpoint = `${LLM_BASE_URL.replace(/\/$/, '')}/chat/completions`;
+async function compileByLlm(text, { baseUrl, llm } = {}) {
+  const cfg = llmConfig(llm);
+  const endpoint = `${cfg.baseUrl.replace(/\/$/, '')}/chat/completions`;
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${LLM_API_KEY}`,
+      Authorization: `Bearer ${cfg.apiKey}`,
     },
     body: JSON.stringify({
-      model: LLM_MODEL,
+      model: cfg.model,
       temperature: 0,
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
@@ -213,7 +301,7 @@ async function compileByLlm(text, { baseUrl } = {}) {
  * 对外入口。
  * 返回 { steps, unparsed, provider, warnings }
  */
-export async function compileCase({ text, baseUrl } = {}) {
+export async function compileCase({ text, baseUrl, llm } = {}) {
   const warnings = [];
   const source = String(text || '').trim();
 
@@ -221,10 +309,10 @@ export async function compileCase({ text, baseUrl } = {}) {
     return { steps: [], unparsed: [], provider: 'none', warnings: ['用例内容为空'] };
   }
 
-  if (llmEnabled()) {
+  if (llmEnabled(llm)) {
     try {
-      const steps = await compileByLlm(source, { baseUrl });
-      return { steps, unparsed: [], provider: `llm:${LLM_MODEL}`, warnings };
+      const steps = await compileByLlm(source, { baseUrl, llm });
+      return { steps, unparsed: [], provider: `llm:${llmConfig(llm).model}`, warnings };
     } catch (err) {
       warnings.push(`LLM 编译失败，已回退到规则解析：${err.message}`);
     }

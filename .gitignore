@@ -4,6 +4,7 @@ runs/
 .env.local
 .env.*.local
 midscene_run/
+.auth/
 .cache/
 *.log
 .DS_Store

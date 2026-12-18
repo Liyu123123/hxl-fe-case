@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI 测试平台助手</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="head">
+      <div class="brand">
+        <span class="logo">AI</span>
+        <div>
+          <div class="title">AI 测试平台助手</div>
+          <div class="sub" id="refresh-time">正在检查…</div>
+        </div>
+      </div>
+      <button id="btn-refresh" class="ghost" title="立即刷新授权状态">刷新</button>
+    </header>
+
+    <main>
+      <section class="card">
+        <div class="card-head">
+          <span class="label">API Key</span>
+          <span class="pill" id="apikey-state">检查中</span>
+        </div>
+        <div class="row">
+          <input id="api-key" type="password" placeholder="必填，例如 sk-..." autocomplete="off" />
+          <button id="btn-save-key" class="primary">保存</button>
+        </div>
+        <details class="adv">
+          <summary>模型配置（可选）</summary>
+          <label>
+            Base URL
+            <input id="api-base" placeholder="https://api.deepseek.com" />
+          </label>
+          <label>
+            模型名称
+            <input id="api-model" placeholder="deepseek-chat" />
+          </label>
+          <button id="btn-save-model" class="ghost">保存模型配置</button>
+        </details>
+        <div class="hint" id="apikey-hint"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <span class="label">坚果平台授权</span>
+          <span class="pill" id="nut-state">检查中</span>
+        </div>
+        <div class="status-row">
+          <span class="dot" id="nut-dot"></span>
+          <span id="nut-detail">—</span>
+        </div>
+        <div class="actions">
+          <button id="btn-open-nut" class="primary">打开坚果并登录</button>
+          <button id="btn-check-nut" class="ghost">重新检测</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <span class="label">测试环境授权</span>
+          <span class="pill" id="env-state">检查中</span>
+        </div>
+        <div class="row">
+          <input id="test-url" placeholder="https://gdp.ali-test.xlbsoft.com/" />
+          <button id="btn-save-url" class="ghost">保存</button>
+        </div>
+        <div class="status-row">
+          <span class="dot" id="env-dot"></span>
+          <span id="env-detail">—</span>
+        </div>
+        <div class="actions">
+          <button id="btn-open-env" class="primary">打开测试环境登录</button>
+          <button id="btn-check-env" class="ghost">重新检测</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <span class="label">坚果用例导入</span>
+          <span class="pill" id="cases-state">—</span>
+        </div>
+        <div class="row">
+          <input id="nut-link" placeholder="https://nut.xlbsoft.com/case/repo?id=1482118" />
+          <button id="btn-import" class="primary">读取</button>
+        </div>
+        <div class="hint" id="import-hint">读取后按当前测试环境地址作为 baseUrl 转换成平台用例</div>
+        <ul class="cases" id="cases-preview"></ul>
+      </section>
+    </main>
+
+    <footer class="foot">授权状态每 2 秒自动刷新 · 登录后无需手动刷新插件</footer>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

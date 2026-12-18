@@ -30,6 +30,8 @@ export const ASSERT_TYPES = [
 ];
 
 const DEFAULT_TIMEOUT = 10_000;
+// 自然语言（AI）断言需要轮询等待页面渲染完成，默认给更长的等待时间
+const DEFAULT_AI_ASSERT_TIMEOUT = 30_000;
 
 const isNonEmptyString = (v) => typeof v === 'string' && v.trim().length > 0;
 const hasTarget = (s) => isNonEmptyString(s.target) || (s.locator && typeof s.locator === 'object');
@@ -66,6 +68,11 @@ export function normalizeStep(raw, index) {
     };
   }
 
+  const isAiAssert =
+    action === 'assert' &&
+    raw.assert &&
+    typeof raw.assert === 'object' &&
+    raw.assert.type === 'ai';
   const step = {
     index,
     action,
@@ -76,7 +83,11 @@ export function normalizeStep(raw, index) {
     key: raw.key,
     ms: raw.ms,
     assert: raw.assert,
-    timeout: Number.isFinite(raw.timeout) ? raw.timeout : DEFAULT_TIMEOUT,
+    timeout: Number.isFinite(raw.timeout)
+      ? raw.timeout
+      : isAiAssert
+        ? DEFAULT_AI_ASSERT_TIMEOUT
+        : DEFAULT_TIMEOUT,
     screenshot: raw.screenshot !== false,
     // 三态：undefined = 先走原生、失败再 AI 兜底；ai = 直接交给视觉模型；native = 只用原生
     mode: raw.mode,

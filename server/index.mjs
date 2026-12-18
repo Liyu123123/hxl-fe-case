@@ -11,13 +11,43 @@ import { buildReport } from './report.mjs';
 import { createStaticHandler } from './static.mjs';
 import { createProvider, detectMidscene } from './providers/midscene.mjs';
 import { findBrowserExecutable } from './browser.mjs';
+import {
+  authStateInfo,
+  sanitizeStorageState,
+  normalizeLoginUrl,
+  resetAuthState,
+  DEFAULT_LOGIN_URL,
+} from './auth.mjs';
+import { applySettings, settingsInfo, updateSettings } from './settings.mjs';
+import {
+  importNutRepo,
+  NutAuthError,
+  nutStateInfo,
+  normalizeNutLoginUrl,
+  resetNutToken,
+  NUT_DEFAULT_LINK,
+} from './nut.mjs';
+import { MODEL_PROVIDERS } from './model-presets.mjs';
+import { getLoginJob, isLoginJobRunning, startLoginJob } from './login-jobs.mjs';
+
+// 本地保存的 API Key 等配置覆盖 .env（必须在读取配置前执行）
+applySettings();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const WEB_DIR = path.join(ROOT, 'web');
 const FIXTURE_DIR = path.join(ROOT, 'fixture');
+const SCRIPTS_DIR = path.join(ROOT, 'scripts');
 const RUNS_DIR = path.join(ROOT, 'runs');
 const PORT = Number(process.env.PORT || 3999);
+let PLATFORM_VERSION = '';
+try {
+  PLATFORM_VERSION = JSON.parse(
+    await fs.readFile(path.join(ROOT, 'package.json'), 'utf8'),
+  ).version || '';
+} catch {
+  PLATFORM_VERSION = '';
+}
 
 /** 内存中保存运行中的任务；结束后落到 runs/<id>/run.json */
 const liveRuns = new Map();
@@ -90,6 +120,7 @@ async function handler(req, res) {
     const activeProvider = createProvider().name;
     return json(res, 200, {
       ok: true,
+      version: PLATFORM_VERSION,
       node: process.version,
       playwrightVersion: JSON.parse(
         await fs.readFile(path.join(ROOT, 'node_modules/playwright/package.json'), 'utf8'),
@@ -115,13 +146,116 @@ async function handler(req, res) {
         llm: llmEnabled() ? process.env.LLM_MODEL : null,
       },
       runsDir: RUNS_DIR,
+      auth: authStateInfo(),
+      nut: nutStateInfo(),
+      settings: { saved: settingsInfo().saved },
     });
+  }
+
+  if (url === '/api/settings' && req.method === 'GET') {
+    return json(res, 200, settingsInfo());
+  }
+
+  if (url === '/api/settings' && req.method === 'PUT') {
+    try {
+      const body = await readBody(req);
+      // 前端留空 Key 表示沿用已配置的视觉模型 Key；勾选「同时用于编译」时
+      // 服务端直接复用内存里的明文 Key，前端不需要也不应该拿到明文。
+      if (body && typeof body === 'object' && body.reuseMidsceneKeyForLlm) {
+        delete body.reuseMidsceneKeyForLlm;
+        if (!body.LLM_API_KEY && process.env.MIDSCENE_MODEL_API_KEY) {
+          body.LLM_API_KEY = process.env.MIDSCENE_MODEL_API_KEY;
+        }
+      }
+      const { changed, info } = updateSettings(body);
+      return json(res, 200, { ok: true, changed, ...info });
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  // 第一步：可选的模型供应商预设（Midscene 官方配置）
+  if (url === '/api/providers' && req.method === 'GET') {
+    return json(res, 200, { providers: MODEL_PROVIDERS });
+  }
+
+  // 第二步：测试环境登录授权（弹出浏览器窗口，自动保存 .auth/state.json）
+  if (url === '/api/auth/status' && req.method === 'GET') {
+    return json(res, 200, {
+      ...authStateInfo(),
+      defaultUrl: process.env.LOGIN_URL || DEFAULT_LOGIN_URL,
+      job: getLoginJob('auth'),
+    });
+  }
+
+  if (url === '/api/auth/login' && req.method === 'POST') {
+    if (isLoginJobRunning('auth')) {
+      return json(res, 409, { error: '授权窗口已经打开，请先完成或关闭当前窗口' });
+    }
+    try {
+      const body = await readBody(req);
+      const loginUrl = normalizeLoginUrl(body.url || process.env.LOGIN_URL || DEFAULT_LOGIN_URL);
+      // 每次授权（包括重新授权）都先清空之前的授权数据
+      const cleared = resetAuthState();
+      const job = startLoginJob('auth', {
+        script: path.join(SCRIPTS_DIR, 'login.mjs'),
+        args: [loginUrl],
+      });
+      return json(res, 202, { ok: true, cleared, url: loginUrl, job });
+    } catch (err) {
+      return json(res, err?.code === 'LOGIN_RUNNING' ? 409 : 400, { error: err.message });
+    }
+  }
+
+  // 第三步：坚果平台授权（弹出浏览器窗口，自动保存 .auth/nut.json）
+  if (url === '/api/nut/status' && req.method === 'GET') {
+    return json(res, 200, {
+      ...nutStateInfo(),
+      defaultUrl: process.env.NUT_LOGIN_URL || NUT_DEFAULT_LINK,
+      job: getLoginJob('nut'),
+    });
+  }
+
+  if (url === '/api/nut/login' && req.method === 'POST') {
+    if (isLoginJobRunning('nut')) {
+      return json(res, 409, { error: '坚果授权窗口已经打开，请先完成或关闭当前窗口' });
+    }
+    try {
+      const body = await readBody(req);
+      const loginUrl = normalizeNutLoginUrl(body.url);
+      // 每次授权（包括重新授权）都先清空之前的坚果授权数据
+      const cleared = resetNutToken();
+      const job = startLoginJob('nut', {
+        script: path.join(SCRIPTS_DIR, 'nut-login.mjs'),
+        args: [loginUrl],
+      });
+      return json(res, 202, { ok: true, cleared, url: loginUrl, job });
+    } catch (err) {
+      return json(res, err?.code === 'LOGIN_RUNNING' ? 409 : 400, { error: err.message });
+    }
+  }
+
+  if (url === '/api/nut/import' && req.method === 'POST') {
+    try {
+      const body = await readBody(req);
+      const result = await importNutRepo(body.link, { baseUrl: body.baseUrl || '' });
+      return json(res, 200, result);
+    } catch (err) {
+      if (err instanceof NutAuthError) {
+        return json(res, 401, { error: err.message, needLogin: true });
+      }
+      return json(res, 400, { error: err.message });
+    }
   }
 
   if (url === '/api/compile' && req.method === 'POST') {
     try {
       const body = await readBody(req);
-      const result = await compileCase({ text: body.text, baseUrl: body.baseUrl });
+      const llm =
+        body.llm && typeof body.llm === 'object'
+          ? { baseUrl: body.llm.baseUrl, apiKey: body.llm.apiKey, model: body.llm.model }
+          : undefined;
+      const result = await compileCase({ text: body.text, baseUrl: body.baseUrl, llm });
       return json(res, 200, result);
     } catch (err) {
       return json(res, 400, { error: err.message });
@@ -160,6 +294,8 @@ async function handler(req, res) {
     const runId = `run_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const runDir = path.join(RUNS_DIR, runId);
     const provider = createProvider({ mode: body.provider });
+    // Chrome 插件传来的登录态（浏览器里的 Cookie + localStorage），不落盘
+    const extensionState = sanitizeStorageState(body.storageState);
 
     const initial = {
       runId,
@@ -184,6 +320,7 @@ async function handler(req, res) {
       runDir,
       provider,
       baseUrl: checked.value.baseUrl,
+      ...(extensionState ? { storageState: extensionState } : {}),
       onStep: (_step, snapshot) => liveRuns.set(runId, { ...snapshot, warnings: checked.warnings }),
     })
       .then(async (record) => {
@@ -245,5 +382,6 @@ const server = http.createServer((req, res) => {
 server.listen(PORT, () => {
   console.log(`AI 测试平台骨架已启动：http://localhost:${PORT}`);
   console.log(`演示站点：http://localhost:${PORT}/fixture/`);
+  console.log(`Chrome 插件本地执行器地址：http://localhost:${PORT}（保持终端开启）`);
   console.log(`AI provider：${process.env.AI_PROVIDER || 'mock（未配置视觉模型时使用）'}`);
 });

@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "AI 测试平台助手",
+  "version": "0.2.2",
+  "description": "API Key 配置、坚果平台授权、测试环境登录态实时检测、坚果用例导入，以及通过本地执行器一键执行与报告查看。",
+  "permissions": ["storage", "tabs", "scripting", "cookies", "unlimitedStorage"],
+  "host_permissions": ["https://*.xlbsoft.com/*", "http://localhost/*", "http://127.0.0.1/*"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "AI 测试平台助手"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://nut.xlbsoft.com/*"],
+      "js": ["content-nut.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
